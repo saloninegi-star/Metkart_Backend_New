@@ -1,11 +1,12 @@
 const express = require("express");
 const authenticateUser = require("./orders.middleware");
+const authenticateVendor = require("../../../middleware/vendorAuth.middleware");
 const { verifyAdmin } = require("../../../middleware/adminAuth.middleware");
 const {
   createOrder,
   getOrdersByUserId,
   getAllOrders,
-  getOrdersByVendorId,
+  getVendorOrders,
 } = require("./orders.controller");
 
 function createOrderRoutes(config) {
@@ -17,13 +18,21 @@ function createOrderRoutes(config) {
   // Admin route (requires admin Bearer token)
   router.get("/all", verifyAdmin, getAllOrders);
 
-  // Vendor orders route (does NOT require admin token)
-  router.get("/vendor/:vendorId", getOrdersByVendorId);
-
   // User route by userId in params (does NOT require authentication)
   router.get("/:userId", getOrdersByUserId);
 
   return router;
 }
+
+function createVendorOrderRoutes(config) {
+  const router = express.Router();
+
+  // Authenticated vendor orders (vendorId comes from verified vendor Bearer token)
+  router.get("/", authenticateVendor(config.jwtSecret), getVendorOrders);
+
+  return router;
+}
+
+createOrderRoutes.createVendorOrderRoutes = createVendorOrderRoutes;
 
 module.exports = createOrderRoutes;

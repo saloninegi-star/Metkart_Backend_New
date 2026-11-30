@@ -1,7 +1,9 @@
 $kind: http-request
-description: Retrieves all orders containing products belonging to the specified vendorId. Does NOT require admin token.
-url: "{{baseUrl}}/api/user/orders/vendor/{{vendorId}}"
+description: Retrieves all orders containing products belonging to the authenticated vendor (uses vendor Bearer token; no vendorId URL param).
+url: "{{baseUrl}}/api/vendor/orders"
 method: GET
 auth:
-  type: noauth
+  type: bearer
+  credentials:
+    token: "{{vendorToken}}"
 order: 3000

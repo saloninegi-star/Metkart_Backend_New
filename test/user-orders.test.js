@@ -7,6 +7,7 @@ const User = require("../src/modules/user/auth/user.model");
 const Product = require("../src/modules/vendor/products/product.model");
 const Order = require("../src/modules/user/orders/order.model");
 const Admin = require("../src/modules/admin/admin_auth/auth.model");
+const Vendor = require("../src/modules/vendor/auth/vendorAuth.model");
 
 const jwtSecret = "test-secret-that-is-long-enough-for-this-test";
 process.env.JWT_SECRET = jwtSecret;
@@ -16,6 +17,10 @@ const adminId = "507f1f77bcf86cd799439099";
 
 function userToken(id = userId, role = "user") {
   return jwt.sign({ id, role }, jwtSecret, { expiresIn: "5m" });
+}
+
+function vendorToken(id = "507f1f77bcf86cd799439088", role = "vendor") {
+  return jwt.sign({ id, email: "vendor@example.com", role }, jwtSecret, { expiresIn: "5m" });
 }
 
 function adminToken(id = adminId) {
@@ -239,41 +244,23 @@ test("admin all orders route requires an admin token", async () => {
   assert.equal(userAllResponse.status, 401);
 });
 
-test("orders by vendorId does NOT require an admin token", async () => {
-  const originalProductFind = Product.find;
-  const originalOrderFind = Order.find;
+test("GET /api/vendor/orders requires a vendor bearer token and does not accept vendorId param", async () => {
+  const noTokenRes = await request(makeApp()).get("/api/vendor/orders");
+  assert.equal(noTokenRes.status, 401);
+
+  const userRoleRes = await request(makeApp())
+    .get("/api/vendor/orders")
+    .set("Authorization", `Bearer ${userToken()}`);
+  assert.equal(userRoleRes.status, 403);
+
   const vendorId = "507f1f77bcf86cd799439088";
+  const oldRouteRes = await request(makeApp()).get(`/api/user/orders/vendor/${vendorId}`);
+  assert.equal(oldRouteRes.status, 404);
 
-  Product.find = () => ({
-    select: async () => [{ _id: productId }],
-  });
-
-  const mockOrders = [
-    {
-      _id: "order-201",
-      userId: { _id: userId, fullName: "Asha" },
-      productIds: [{ _id: productId, title: "Product A", price: 20, vendorId }],
-      status: "pending",
-    },
-  ];
-
-  Order.find = () => ({
-    sort: () => ({
-      populate: async () => mockOrders,
-    }),
-  });
-
-  try {
-    const resUserVendor = await request(makeApp()).get(
-      `/api/user/orders/vendor/${vendorId}`
-    );
-    assert.equal(resUserVendor.status, 200);
-    assert.equal(resUserVendor.body.success, true);
-    assert.equal(resUserVendor.body.count, 1);
-  } finally {
-    Product.find = originalProductFind;
-    Order.find = originalOrderFind;
-  }
+  const paramOnNewRouteRes = await request(makeApp())
+    .get(`/api/vendor/orders/${vendorId}`)
+    .set("Authorization", `Bearer ${vendorToken(vendorId)}`);
+  assert.equal(paramOnNewRouteRes.status, 404);
 });
 
 test("admin can get all orders", async () => {
@@ -313,14 +300,27 @@ test("admin can get all orders", async () => {
   }
 });
 
-test("can get orders by vendorId", async () => {
+test("authenticated vendor gets their orders via GET /api/vendor/orders using token vendorId", async () => {
+  const originalVendorFindById = Vendor.findById;
   const originalProductFind = Product.find;
   const originalOrderFind = Order.find;
   const vendorId = "507f1f77bcf86cd799439088";
+  let queriedVendorId = null;
 
-  Product.find = () => ({
-    select: async () => [{ _id: productId }],
+  Vendor.findById = async (id) => ({
+    _id: id,
+    email: "vendor@example.com",
+    isEmailVerified: true,
+    status: "active",
+    deletedAt: null,
   });
+
+  Product.find = (filter) => {
+    queriedVendorId = String(filter.vendorId);
+    return {
+      select: async () => [{ _id: productId }],
+    };
+  };
 
   const mockOrders = [
     {
@@ -339,13 +339,16 @@ test("can get orders by vendorId", async () => {
 
   try {
     const response = await request(makeApp())
-      .get(`/api/user/orders/vendor/${vendorId}`);
+      .get("/api/vendor/orders")
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`);
 
     assert.equal(response.status, 200);
     assert.equal(response.body.success, true);
     assert.equal(response.body.count, 1);
     assert.equal(response.body.data[0]._id, "order-201");
+    assert.equal(queriedVendorId, vendorId);
   } finally {
+    Vendor.findById = originalVendorFindById;
     Product.find = originalProductFind;
     Order.find = originalOrderFind;
   }

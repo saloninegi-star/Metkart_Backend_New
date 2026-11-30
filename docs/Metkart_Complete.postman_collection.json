@@ -351,27 +351,32 @@
           "response": []
         },
         {
-          "name": "3. Get Orders by Vendor ID",
+          "name": "3. Get Vendor Orders",
           "request": {
             "method": "GET",
             "auth": {
-              "type": "noauth"
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{vendorToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/user/orders/vendor/{{vendorId}}",
+              "raw": "{{baseUrl}}/api/vendor/orders",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "user",
-                "orders",
                 "vendor",
-                "{{vendorId}}"
+                "orders"
               ]
             },
-            "description": "Retrieves all orders containing products belonging to the specified vendorId. Does NOT require admin token."
+            "description": "Retrieves all orders containing products belonging to the authenticated vendor (uses vendor Bearer token; no vendorId URL param)."
           },
           "response": []
         },

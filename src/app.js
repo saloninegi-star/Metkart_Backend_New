@@ -180,6 +180,7 @@ function createApp(config) {
   app.use("/api/vendor/shoptype", shopTypeVendorRoutes);
   app.use("/api/vendor/productcategory", productCategoryRoutes);
   app.use("/api/vendor/menu", createMenuRoutes(config));
+  app.use("/api/vendor/orders", createOrderRoutes.createVendorOrderRoutes(config));
 
   // ==========================================  
   // User Authentication Routes Mounted Here

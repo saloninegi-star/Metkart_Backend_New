@@ -127,8 +127,8 @@ const getAllOrders = asyncHandler(async (req, res) => {
   });
 });
 
-const getOrdersByVendorId = asyncHandler(async (req, res) => {
-  const vendorId = req.params.vendorId || req.params.id;
+const getVendorOrders = asyncHandler(async (req, res) => {
+  const vendorId = req.vendor?._id;
 
   if (!mongoose.Types.ObjectId.isValid(vendorId)) {
     throw new ApiError(400, "A valid vendorId is required");
@@ -166,5 +166,6 @@ module.exports = {
   createOrder,
   getOrdersByUserId,
   getAllOrders,
-  getOrdersByVendorId,
+  getVendorOrders,
+  getOrdersByVendorId: getVendorOrders,
 };
