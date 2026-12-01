@@ -353,3 +353,175 @@ test("authenticated vendor gets their orders via GET /api/vendor/orders using to
     Order.find = originalOrderFind;
   }
 });
+
+test("vendor accept/reject order validates auth, orderId, userId, action, ownership, and status transitions", async () => {
+  const originalVendorFindById = Vendor.findById;
+  const originalOrderFindById = Order.findById;
+  const originalProductFindOne = Product.findOne;
+
+  const vendorId = "507f1f77bcf86cd799439088";
+  const orderId = "507f1f77bcf86cd799439077";
+  const otherUserId = "507f1f77bcf86cd799439091";
+
+  Vendor.findById = async (id) => ({
+    _id: id,
+    email: "vendor@example.com",
+    isEmailVerified: true,
+    status: "active",
+    deletedAt: null,
+  });
+
+  try {
+    // 1. Auth checks: 401 without token, 403 with user role
+    const noTokenRes = await request(makeApp())
+      .patch(`/api/vendor/orders/${orderId}/status`)
+      .send({ userId, action: "accept" });
+    assert.equal(noTokenRes.status, 401);
+
+    const wrongRoleRes = await request(makeApp())
+      .post("/api/vendor/orders/decision")
+      .set("Authorization", `Bearer ${userToken()}`)
+      .send({ orderId, userId, action: "accept" });
+    assert.equal(wrongRoleRes.status, 403);
+
+    // 2. Payload validation: invalid orderId / userId / action / mismatched orderId
+    const badOrderId = await request(makeApp())
+      .patch("/api/vendor/orders/not-an-id/status")
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({ userId, action: "accept" });
+    assert.equal(badOrderId.status, 400);
+
+    const missingUserId = await request(makeApp())
+      .patch(`/api/vendor/orders/${orderId}/status`)
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({ action: "accept" });
+    assert.equal(missingUserId.status, 400);
+
+    const badAction = await request(makeApp())
+      .patch(`/api/vendor/orders/${orderId}/status`)
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({ userId, action: "shipped" });
+    assert.equal(badAction.status, 400);
+
+    const mismatchOrderId = await request(makeApp())
+      .patch(`/api/vendor/orders/${orderId}/status`)
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({ orderId: "507f1f77bcf86cd799439078", userId, action: "accept" });
+    assert.equal(mismatchOrderId.status, 400);
+
+    // 3. Order not found -> 404
+    Order.findById = async () => null;
+    const missingOrderRes = await request(makeApp())
+      .patch(`/api/vendor/orders/${orderId}/status`)
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({ userId, action: "accept" });
+    assert.equal(missingOrderRes.status, 404);
+
+    // 4. Order belongs to another userId -> 400
+    Order.findById = async () => ({
+      _id: orderId,
+      userId: otherUserId,
+      productIds: [productId],
+      status: "pending",
+    });
+    const wrongUserRes = await request(makeApp())
+      .patch(`/api/vendor/orders/${orderId}/status`)
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({ userId, action: "accept" });
+    assert.equal(wrongUserRes.status, 400);
+    assert.match(wrongUserRes.body.error.message, /does not belong to the specified userId/i);
+
+    // 5. Vendor does not own any product in the order -> 403
+    Order.findById = async () => ({
+      _id: orderId,
+      userId,
+      productIds: [productId],
+      status: "pending",
+    });
+    Product.findOne = () => ({ select: async () => null });
+    const notOwnerRes = await request(makeApp())
+      .patch(`/api/vendor/orders/${orderId}/status`)
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({ userId, action: "accept" });
+    assert.equal(notOwnerRes.status, 403);
+
+    // 6. Vendor accepts pending order -> status becomes accepted (200)
+    let savedRecord;
+    const pendingOrder = {
+      _id: orderId,
+      userId,
+      productIds: [productId],
+      status: "pending",
+      vendorActionBy: null,
+      vendorRespondedAt: null,
+      rejectionReason: null,
+      async save() {
+        savedRecord = this;
+        return this;
+      },
+      async populate() {
+        return this;
+      },
+    };
+    Order.findById = async () => pendingOrder;
+    Product.findOne = () => ({ select: async () => ({ _id: productId }) });
+
+    const acceptRes = await request(makeApp())
+      .patch(`/api/vendor/orders/${orderId}/status`)
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({ userId, action: "accept" });
+
+    assert.equal(acceptRes.status, 200);
+    assert.equal(acceptRes.body.success, true);
+    assert.equal(acceptRes.body.message, "Order accepted successfully");
+    assert.equal(acceptRes.body.data.status, "accepted");
+    assert.equal(String(savedRecord.vendorActionBy), vendorId);
+    assert.ok(savedRecord.vendorRespondedAt instanceof Date);
+    assert.equal(savedRecord.rejectionReason, null);
+
+    // 7. Re-responding to non-pending order returns 409
+    const duplicateDecisionRes = await request(makeApp())
+      .post("/api/vendor/orders/decision")
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({ orderId, userId, action: "reject" });
+    assert.equal(duplicateDecisionRes.status, 409);
+
+    // 8. Vendor rejects another pending order via /decision with optional reason
+    const rejectableOrder = {
+      _id: orderId,
+      userId,
+      productIds: [productId],
+      status: "pending",
+      vendorActionBy: null,
+      vendorRespondedAt: null,
+      rejectionReason: null,
+      async save() {
+        return this;
+      },
+      async populate() {
+        return this;
+      },
+    };
+    Order.findById = async () => rejectableOrder;
+
+    const rejectRes = await request(makeApp())
+      .post("/api/vendor/orders/decision")
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({
+        orderId,
+        userId,
+        status: "rejected",
+        rejectionReason: "Out of stock",
+      });
+
+    assert.equal(rejectRes.status, 200);
+    assert.equal(rejectRes.body.success, true);
+    assert.equal(rejectRes.body.message, "Order rejected successfully");
+    assert.equal(rejectRes.body.data.status, "rejected");
+    assert.equal(rejectRes.body.data.rejectionReason, "Out of stock");
+  } finally {
+    Vendor.findById = originalVendorFindById;
+    Order.findById = originalOrderFindById;
+    Product.findOne = originalProductFindOne;
+  }
+});

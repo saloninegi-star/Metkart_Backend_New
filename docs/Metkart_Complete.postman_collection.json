@@ -410,6 +410,52 @@
             "description": "Retrieves all platform orders with optional pagination (page, limit) and status filtering. Requires Admin Bearer token."
           },
           "response": []
+        },
+        {
+          "name": "5. Accept or Reject Order (Vendor)",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{vendorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/vendor/orders/{{orderId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "vendor",
+                "orders",
+                "{{orderId}}",
+                "status"
+              ]
+            },
+            "description": "Allows an authenticated vendor to accept or reject a pending user order containing the vendor's product. Requires vendor Bearer token, orderId, userId, and action (accept or reject).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"action\": \"accept\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
         }
       ]
     },
