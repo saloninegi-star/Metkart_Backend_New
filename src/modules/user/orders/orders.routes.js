@@ -32,9 +32,8 @@ function createVendorOrderRoutes(config) {
   // Authenticated vendor orders (vendorId comes from verified vendor Bearer token)
   router.get("/", requireVendor, getVendorOrders);
 
-  // Vendor accepts or rejects a user order (requires vendor Bearer token, orderId, userId, action/status)
+  // Vendor accepts or rejects a user order (requires vendor Bearer token, orderId in URL, userId & action/status in body)
   router.patch("/:orderId/status", requireVendor, respondToVendorOrder);
-  router.post("/decision", requireVendor, respondToVendorOrder);
 
   return router;
 }

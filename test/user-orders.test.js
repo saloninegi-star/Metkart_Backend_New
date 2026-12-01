@@ -379,10 +379,16 @@ test("vendor accept/reject order validates auth, orderId, userId, action, owners
     assert.equal(noTokenRes.status, 401);
 
     const wrongRoleRes = await request(makeApp())
-      .post("/api/vendor/orders/decision")
+      .patch(`/api/vendor/orders/${orderId}/status`)
       .set("Authorization", `Bearer ${userToken()}`)
-      .send({ orderId, userId, action: "accept" });
+      .send({ userId, action: "accept" });
     assert.equal(wrongRoleRes.status, 403);
+
+    const removedDecisionRoute = await request(makeApp())
+      .post("/api/vendor/orders/decision")
+      .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
+      .send({ orderId, userId, action: "accept" });
+    assert.equal(removedDecisionRoute.status, 404);
 
     // 2. Payload validation: invalid orderId / userId / action / mismatched orderId
     const badOrderId = await request(makeApp())
@@ -481,12 +487,12 @@ test("vendor accept/reject order validates auth, orderId, userId, action, owners
 
     // 7. Re-responding to non-pending order returns 409
     const duplicateDecisionRes = await request(makeApp())
-      .post("/api/vendor/orders/decision")
+      .patch(`/api/vendor/orders/${orderId}/status`)
       .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
-      .send({ orderId, userId, action: "reject" });
+      .send({ userId, action: "reject" });
     assert.equal(duplicateDecisionRes.status, 409);
 
-    // 8. Vendor rejects another pending order via /decision with optional reason
+    // 8. Vendor rejects another pending order with optional reason
     const rejectableOrder = {
       _id: orderId,
       userId,
@@ -505,10 +511,9 @@ test("vendor accept/reject order validates auth, orderId, userId, action, owners
     Order.findById = async () => rejectableOrder;
 
     const rejectRes = await request(makeApp())
-      .post("/api/vendor/orders/decision")
+      .patch(`/api/vendor/orders/${orderId}/status`)
       .set("Authorization", `Bearer ${vendorToken(vendorId)}`)
       .send({
-        orderId,
         userId,
         status: "rejected",
         rejectionReason: "Out of stock",
