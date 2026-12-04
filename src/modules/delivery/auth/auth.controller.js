@@ -90,6 +90,18 @@ async function refresh(req, res, next) {
   }
 }
 
+async function logout(req, res, next) {
+  try {
+    const result = await authService.logoutRider(req.rider.id, req.body?.refreshToken);
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   register,
   forgotPassword,
@@ -98,4 +110,5 @@ module.exports = {
   resetPassword,
   login,
   refresh,
+  logout,
 };

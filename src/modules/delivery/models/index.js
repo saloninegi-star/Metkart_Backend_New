@@ -268,12 +268,17 @@ const fileRecordSchema = new mongoose.Schema(
         "PAN_DOC",
         "SELFIE",
         "PASSBOOK",
+        "AVATAR",
+        "PICKUP_ITEM_PHOTO",
+        "DELIVERY_ITEM_PHOTO",
+        "DELIVERY_SELFIE_PROOF",
       ],
     },
     storageKey: { type: String, required: true },
     mimeType: { type: String, required: true },
     sizeBytes: { type: Number, required: true },
     sha256: { type: String, default: null },
+    metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
     deletedAt: { type: Date, default: null },
   },
   {
@@ -519,6 +524,289 @@ const loginAttemptSchema = new mongoose.Schema(
 loginAttemptSchema.index({ identifier: 1 }, { unique: true });
 loginAttemptSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
+// 22. RiderRuntimeState Schema (rider_runtime_states collection)
+const riderRuntimeStateSchema = new mongoose.Schema(
+  {
+    riderId: { type: mongoose.Schema.Types.ObjectId, ref: "RiderUser", required: true },
+    riderCode: { type: String, required: true },
+    avatarFileId: { type: mongoose.Schema.Types.ObjectId, ref: "FileRecord", default: null },
+    welcomeAcknowledgedAt: { type: Date, default: null },
+    isOnline: { type: Boolean, default: false },
+    statusText: {
+      type: String,
+      enum: ["OFFLINE", "WAITING_FOR_OFFERS", "ON_TRIP"],
+      default: "OFFLINE",
+    },
+    currentLocation: {
+      type: { type: String, enum: ["Point"], default: "Point" },
+      coordinates: { type: [Number], default: [0, 0] }, // [lng, lat]
+    },
+    lastLocationAt: { type: Date, default: null },
+    onlineSessionStartedAt: { type: Date, default: null },
+    onlineSecondsToday: { type: Number, default: 0 },
+    tripsToday: { type: Number, default: 0 },
+    todayEarnings: { type: Number, default: 0 },
+    todayRidesForTarget: { type: Number, default: 0 },
+    todayPoints: { type: Number, default: 0 },
+    lastStatsDate: { type: String, default: null },
+    dailyBonusClaimedDate: { type: String, default: null },
+    walletBalance: { type: Number, default: 0, min: 0 },
+    totalTripsCompleted: { type: Number, default: 0 },
+    carbonTrips: { type: Number, default: 0 },
+    rewardPoints: { type: Number, default: 0 },
+    ecoPoints: { type: Number, default: 0 },
+    offeredCount: { type: Number, default: 0 },
+    acceptedCount: { type: Number, default: 0 },
+    ratingSum: { type: Number, default: 0 },
+    ratingCount: { type: Number, default: 0 },
+    prestigeTier: {
+      type: String,
+      enum: ["STARTER", "GOLD_STAR_RIDER", "PLATINUM"],
+      default: "STARTER",
+    },
+    welcomeBonusCreditedAt: { type: Date, default: null },
+    appPreferences: {
+      pushNotificationsEnabled: { type: Boolean, default: true },
+      language: { type: String, default: "en" },
+      allowAudioAlerts: { type: Boolean, default: true },
+    },
+  },
+  { timestamps: true, collection: "rider_runtime_states" }
+);
+riderRuntimeStateSchema.index({ riderId: 1 }, { unique: true });
+riderRuntimeStateSchema.index({ currentLocation: "2dsphere" });
+riderRuntimeStateSchema.index({ isOnline: 1, statusText: 1 });
+
+// 23. DeliveryAssignment Schema (delivery_assignments collection)
+const assignmentItemSchema = new mongoose.Schema(
+  {
+    itemId: { type: String, required: true },
+    name: { type: String, required: true },
+    qtyLabel: { type: String, required: true },
+    handlingTags: { type: [String], default: [] }, // e.g. COLD_ITEM, FRAGILE
+    checked: { type: Boolean, default: false },
+    outOfStock: { type: Boolean, default: false },
+  },
+  { _id: false }
+);
+
+const deliveryAssignmentSchema = new mongoose.Schema(
+  {
+    orderCode: { type: String, required: true },
+    sourceType: {
+      type: String,
+      enum: ["USER_ORDER", "SCRAP_PICKUP", "COURIER", "RETURN", "MANUAL"],
+      default: "USER_ORDER",
+    },
+    sourceOrderId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    vertical: {
+      type: String,
+      enum: ["FOOD", "QUICK", "E_COM", "COURIER", "RETURN", "SCRAP"],
+      required: true,
+    },
+    riderId: { type: mongoose.Schema.Types.ObjectId, ref: "RiderUser", default: null },
+    rejectedByRiderIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
+    zoneId: { type: String, default: null },
+    stopCount: { type: Number, default: 1 },
+    weightKg: { type: Number, default: null },
+    merchant: {
+      vendorId: { type: mongoose.Schema.Types.ObjectId, default: null },
+      name: { type: String, required: true },
+      address: { type: String, required: true },
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+      maskedPhone: { type: String, default: null },
+    },
+    customer: {
+      userId: { type: mongoose.Schema.Types.ObjectId, default: null },
+      name: { type: String, required: true },
+      address: { type: String, required: true },
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+      maskedPhone: { type: String, default: null },
+      deliveryInstruction: { type: String, default: null },
+      allowSecurityDrop: { type: Boolean, default: false },
+    },
+    items: { type: [assignmentItemSchema], default: [] },
+    allowSubstitutions: { type: Boolean, default: false },
+    basePay: { type: Number, required: true, min: 0 },
+    peakBonus: { type: Number, default: 0, min: 0 },
+    estEarnings: { type: Number, required: true, min: 0 },
+    rewardPoints: { type: Number, default: 10 },
+    ecoPoints: { type: Number, default: 25 },
+    distanceKm: { type: Number, default: 0 },
+    pickupDistanceKm: { type: Number, default: 0 },
+    estMinutes: { type: Number, default: 0 },
+    photoProofRequired: { type: Boolean, default: true },
+    paymentMode: {
+      type: String,
+      enum: ["PREPAID", "PAY_ON_DELIVERY"],
+      default: "PREPAID",
+    },
+    collectibleAmount: { type: Number, default: 0 },
+    podStatus: {
+      type: String,
+      enum: ["NOT_REQUIRED", "PENDING", "PAID"],
+      default: "NOT_REQUIRED",
+    },
+    podQrPayload: { type: String, default: null },
+    podProviderRef: { type: String, default: null },
+    podPaidAt: { type: Date, default: null },
+    vendorPickupPinHash: { type: String, default: null },
+    vendorPickupPinEnc: { type: String, default: null },
+    pickupPinVerifiedAt: { type: Date, default: null },
+    pickupPinAttempts: { type: Number, default: 0 },
+    pickupPhotoFileId: { type: mongoose.Schema.Types.ObjectId, ref: "FileRecord", default: null },
+    pickupPhotoMeta: { type: mongoose.Schema.Types.Mixed, default: {} },
+    geofencePickupVerified: { type: Boolean, default: false },
+    customerDeliveryPinHash: { type: String, default: null },
+    customerDeliveryPinEnc: { type: String, default: null },
+    deliveryPinVerifiedAt: { type: Date, default: null },
+    deliveryPinAttempts: { type: Number, default: 0 },
+    securityDropApproved: { type: Boolean, default: false },
+    deliveryItemPhotoFileId: { type: mongoose.Schema.Types.ObjectId, ref: "FileRecord", default: null },
+    deliverySelfieFileId: { type: mongoose.Schema.Types.ObjectId, ref: "FileRecord", default: null },
+    deliveryProofMeta: { type: mongoose.Schema.Types.Mixed, default: {} },
+    deliveryProofSubmittedAt: { type: Date, default: null },
+    geofenceDeliveryVerified: { type: Boolean, default: false },
+    status: {
+      type: String,
+      enum: [
+        "OFFERED",
+        "PASSED",
+        "EXPIRED",
+        "ROUTING_TO_STORE",
+        "AT_PICKUP",
+        "ROUTING_TO_CUSTOMER",
+        "AT_CUSTOMER",
+        "COMPLETED",
+        "CANCELLED",
+        "FAILED_DELIVERY",
+      ],
+      default: "OFFERED",
+    },
+    cancelReason: { type: String, default: null },
+    cancelNote: { type: String, default: null },
+    issueReports: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    offeredAt: { type: Date, default: Date.now },
+    expiresAt: { type: Date, default: null },
+    acceptedAt: { type: Date, default: null },
+    arrivedPickupAt: { type: Date, default: null },
+    pickedUpAt: { type: Date, default: null },
+    arrivedCustomerAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null },
+    cancelledAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: "delivery_assignments" }
+);
+deliveryAssignmentSchema.index({ orderCode: 1 }, { unique: true });
+deliveryAssignmentSchema.index({ riderId: 1, status: 1, createdAt: -1 });
+deliveryAssignmentSchema.index({ status: 1, vertical: 1, expiresAt: 1 });
+deliveryAssignmentSchema.index({ sourceType: 1, sourceOrderId: 1 });
+deliveryAssignmentSchema.index({ podProviderRef: 1 });
+
+// 24. RiderTransaction Schema (rider_transactions collection)
+const riderTransactionSchema = new mongoose.Schema(
+  {
+    riderId: { type: mongoose.Schema.Types.ObjectId, ref: "RiderUser", required: true },
+    assignmentId: { type: mongoose.Schema.Types.ObjectId, ref: "DeliveryAssignment", default: null },
+    payoutRequestId: { type: mongoose.Schema.Types.ObjectId, ref: "PayoutRequest", default: null },
+    type: {
+      type: String,
+      enum: [
+        "DELIVERY_EARNING",
+        "PEAK_BONUS",
+        "DAILY_TARGET_BONUS",
+        "WELCOME_BONUS",
+        "PAYOUT",
+        "REWARD_POINTS",
+      ],
+      required: true,
+    },
+    title: { type: String, required: true },
+    description: { type: String, default: "" },
+    amount: { type: Number, required: true },
+    balanceAfter: { type: Number, required: true },
+    pointsDelta: { type: Number, default: 0 },
+    metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
+  },
+  { timestamps: true, collection: "rider_transactions" }
+);
+riderTransactionSchema.index({ riderId: 1, createdAt: -1 });
+riderTransactionSchema.index({ riderId: 1, type: 1, createdAt: -1 });
+
+// 25. PayoutRequest Schema (payout_requests collection)
+const payoutRequestSchema = new mongoose.Schema(
+  {
+    riderId: { type: mongoose.Schema.Types.ObjectId, ref: "RiderUser", required: true },
+    referenceId: { type: String, required: true },
+    amount: { type: Number, required: true, min: 1 },
+    feeAmount: { type: Number, default: 0 },
+    method: { type: String, enum: ["BANK", "UPI"], required: true },
+    destinationMasked: { type: String, required: true },
+    bankAccountId: { type: mongoose.Schema.Types.ObjectId, ref: "BankAccount", default: null },
+    status: { type: String, enum: ["PROCESSING", "SUCCESS", "FAILED"], default: "SUCCESS" },
+    providerRef: { type: String, default: null },
+    utrNumber: { type: String, default: null },
+    failureReason: { type: String, default: null },
+    settledAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: "payout_requests" }
+);
+payoutRequestSchema.index({ referenceId: 1 }, { unique: true });
+payoutRequestSchema.index({ riderId: 1, createdAt: -1 });
+
+// 26. CustomerRating Schema (customer_ratings collection)
+const customerRatingSchema = new mongoose.Schema(
+  {
+    assignmentId: { type: mongoose.Schema.Types.ObjectId, ref: "DeliveryAssignment", required: true },
+    riderId: { type: mongoose.Schema.Types.ObjectId, ref: "RiderUser", required: true },
+    customerUserId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    stars: { type: Number, required: true, min: 1, max: 5 },
+    tags: { type: [String], default: [] },
+    note: { type: String, default: null, maxlength: 500 },
+  },
+  { timestamps: true, collection: "customer_ratings" }
+);
+customerRatingSchema.index({ assignmentId: 1 }, { unique: true });
+customerRatingSchema.index({ riderId: 1, createdAt: -1 });
+
+// 27. RiderNotification Schema (rider_notifications collection)
+const riderNotificationSchema = new mongoose.Schema(
+  {
+    riderId: { type: mongoose.Schema.Types.ObjectId, ref: "RiderUser", required: true },
+    title: { type: String, required: true },
+    body: { type: String, required: true },
+    category: {
+      type: String,
+      enum: ["SYSTEM", "APPROVAL", "INCENTIVE", "WALLET", "ORDER", "ALERT"],
+      default: "SYSTEM",
+    },
+    actionRoute: { type: String, default: null },
+    meta: { type: mongoose.Schema.Types.Mixed, default: {} },
+    readAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: "rider_notifications" }
+);
+riderNotificationSchema.index({ riderId: 1, createdAt: -1 });
+riderNotificationSchema.index({ riderId: 1, readAt: 1 });
+
+// 28. RiderSupportTicket Schema (rider_support_tickets collection)
+const riderSupportTicketSchema = new mongoose.Schema(
+  {
+    riderId: { type: mongoose.Schema.Types.ObjectId, ref: "RiderUser", required: true },
+    ticketCode: { type: String, required: true },
+    assignmentId: { type: mongoose.Schema.Types.ObjectId, ref: "DeliveryAssignment", default: null },
+    category: { type: String, required: true },
+    subject: { type: String, required: true, maxlength: 160 },
+    description: { type: String, required: true, maxlength: 2000 },
+    status: { type: String, enum: ["OPEN", "IN_PROGRESS", "RESOLVED"], default: "OPEN" },
+  },
+  { timestamps: true, collection: "rider_support_tickets" }
+);
+riderSupportTicketSchema.index({ ticketCode: 1 }, { unique: true });
+riderSupportTicketSchema.index({ riderId: 1, createdAt: -1 });
+
 // Helper to register models safely avoiding overwrite errors
 const getOrCreateModel = (name, schema, collection) => {
   return mongoose.models[name] || mongoose.model(name, schema, collection);
@@ -546,4 +834,11 @@ module.exports = {
   AuditLog: getOrCreateModel("AuditLog", auditLogSchema, "audit_log"),
   PasswordResetToken: getOrCreateModel("PasswordResetToken", passwordResetTokenSchema, "password_reset_tokens"),
   LoginAttempt: getOrCreateModel("LoginAttempt", loginAttemptSchema, "login_attempts"),
+  RiderRuntimeState: getOrCreateModel("RiderRuntimeState", riderRuntimeStateSchema, "rider_runtime_states"),
+  DeliveryAssignment: getOrCreateModel("DeliveryAssignment", deliveryAssignmentSchema, "delivery_assignments"),
+  RiderTransaction: getOrCreateModel("RiderTransaction", riderTransactionSchema, "rider_transactions"),
+  PayoutRequest: getOrCreateModel("PayoutRequest", payoutRequestSchema, "payout_requests"),
+  CustomerRating: getOrCreateModel("CustomerRating", customerRatingSchema, "customer_ratings"),
+  RiderNotification: getOrCreateModel("RiderNotification", riderNotificationSchema, "rider_notifications"),
+  RiderSupportTicket: getOrCreateModel("RiderSupportTicket", riderSupportTicketSchema, "rider_support_tickets"),
 };

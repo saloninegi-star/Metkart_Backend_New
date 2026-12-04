@@ -1,3 +1,11 @@
+const mongoose = require("mongoose");
+const ApiError = require("../../../utils/ApiError");
+const asyncHandler = require("../../../utils/async-handler");
+const { DeliveryAssignment } = require("../../delivery/models");
+const { decryptAesGcm } = require("../../delivery/lib/crypto");
+const { deliveryEnv } = require("../../delivery/config/env");
+const { signFileIdsMap } = require("../../delivery/lib/runtime");
+
 const BUSINESS_NAME_FIELDS = {
   shopkeeper: "shopkeeperName",
   restaurant: "restaurantName",
@@ -51,3 +59,52 @@ exports.getDashboard = (req, res) => {
     },
   });
 };
+
+exports.getOrderHandoverDetails = asyncHandler(async (req, res) => {
+  const { assignmentId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(assignmentId)) {
+    throw new ApiError(400, "A valid assignmentId is required");
+  }
+
+  const assignment = await DeliveryAssignment.findById(assignmentId).lean();
+  if (!assignment) {
+    throw new ApiError(404, "Delivery assignment not found");
+  }
+  if (!assignment.merchant?.vendorId || String(assignment.merchant.vendorId) !== String(req.vendor._id)) {
+    throw new ApiError(403, "You are not authorized to access handover details for this order");
+  }
+
+  const vendorPickupPin = assignment.vendorPickupPinEnc
+    ? decryptAesGcm(assignment.vendorPickupPinEnc, deliveryEnv.DATA_ENCRYPTION_KEY)
+    : null;
+
+  const signedProofs = await signFileIdsMap([
+    assignment.pickupPhotoFileId,
+    assignment.deliveryItemPhotoFileId,
+    assignment.deliverySelfieFileId,
+  ]);
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      assignmentId: String(assignment._id),
+      orderCode: assignment.orderCode,
+      status: assignment.status,
+      vendorPickupPin,
+      pickupPinVerified: Boolean(assignment.pickupPinVerifiedAt),
+      allowSubstitutions: Boolean(assignment.allowSubstitutions),
+      items: assignment.items || [],
+      proofs: {
+        pickupPhoto: assignment.pickupPhotoFileId
+          ? signedProofs.get(String(assignment.pickupPhotoFileId)) || null
+          : null,
+        deliveryItemPhoto: assignment.deliveryItemPhotoFileId
+          ? signedProofs.get(String(assignment.deliveryItemPhotoFileId)) || null
+          : null,
+        deliverySelfie: assignment.deliverySelfieFileId
+          ? signedProofs.get(String(assignment.deliverySelfieFileId)) || null
+          : null,
+      },
+    },
+  });
+});

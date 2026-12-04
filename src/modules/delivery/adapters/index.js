@@ -235,10 +235,77 @@ class StorageProvider {
   }
 }
 
+// 6. Pay-on-Delivery (POD) Dynamic UPI QR Provider
+class PodPaymentProvider {
+  constructor() {
+    this.breaker = new CircuitBreaker("PodPaymentProvider");
+  }
+
+  async createDynamicQr({ orderCode, amountInr }) {
+    return this.breaker.execute(async () => {
+      const ref = `GM-POD-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+      const formattedAmount = Number(amountInr).toFixed(2);
+      const qrPayload = `upi://pay?pa=gometkart@icici&pn=GoMetkart&tr=${encodeURIComponent(
+        ref
+      )}&tn=${encodeURIComponent(`Order ${orderCode}`)}&am=${formattedAmount}&cu=INR`;
+
+      return {
+        providerRef: ref,
+        qrPayload,
+      };
+    });
+  }
+
+  verifyWebhookSignature(rawBody, providedSignature) {
+    const secret = deliveryEnv.POD_WEBHOOK_SECRET || deliveryEnv.JWT_SECRET;
+    if (!providedSignature || typeof providedSignature !== "string") {
+      return false;
+    }
+    const expected = crypto
+      .createHmac("sha256", secret)
+      .update(typeof rawBody === "string" ? rawBody : JSON.stringify(rawBody || {}))
+      .digest("hex");
+
+    const bufA = Buffer.from(expected, "utf8");
+    const bufB = Buffer.from(providedSignature.trim(), "utf8");
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  }
+}
+
+// 7. Instant Settlement Payout Provider
+class PayoutProvider {
+  constructor() {
+    this.breaker = new CircuitBreaker("PayoutProvider");
+  }
+
+  async disburseInstant({ referenceId, amountInr, method, ifsc, accountLast4, upiId }) {
+    return this.breaker.execute(async () => {
+      if (deliveryEnv.PROVIDER_MODE === "real") {
+        // Real gateway hook placeholder protected by CircuitBreaker
+        throw new AppError("PROVIDER_UNAVAILABLE", 502, "Live payout gateway is not configured");
+      }
+
+      const utrNumber = `UTR${Date.now().toString().slice(-8)}${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
+      return {
+        status: "SUCCESS",
+        providerRef: `IMPS_${referenceId}`,
+        utrNumber,
+        amountInr: Number(amountInr),
+        method,
+        destinationSummary: method === "UPI" ? upiId : `${ifsc || "BANK"} ****${accountLast4 || "0000"}`,
+        settledAt: new Date(),
+      };
+    });
+  }
+}
+
 module.exports = {
   emailProvider: new EmailProvider(),
   kycProvider: new KycProvider(),
   faceMatchProvider: new FaceMatchProvider(),
   bankProvider: new BankProvider(),
   storageProvider: new StorageProvider(),
+  podPaymentProvider: new PodPaymentProvider(),
+  payoutProvider: new PayoutProvider(),
 };

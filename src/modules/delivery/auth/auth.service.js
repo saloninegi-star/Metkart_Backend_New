@@ -8,6 +8,7 @@ const {
   RefreshToken,
   PasswordResetToken,
   LoginAttempt,
+  RiderRuntimeState,
 } = require("../models");
 const AppError = require("../lib/AppError");
 const {
@@ -844,6 +845,50 @@ async function updateContact(userId, phone) {
   });
 }
 
+async function logoutRider(userId, rawRefreshToken = null) {
+  const now = new Date();
+
+  if (rawRefreshToken && typeof rawRefreshToken === "string") {
+    const tokenHash = hashToken(rawRefreshToken);
+    const stored = await RefreshToken.findOne({ tokenHash, userId });
+    if (stored) {
+      await RefreshToken.updateMany(
+        { familyId: stored.familyId, revokedAt: null },
+        { revokedAt: now }
+      );
+    }
+  } else {
+    await RefreshToken.updateMany(
+      { userId, revokedAt: null },
+      { revokedAt: now }
+    );
+  }
+
+  const runtime = await RiderRuntimeState.findOne({ riderId: userId });
+  if (runtime && runtime.isOnline && runtime.statusText !== "ON_TRIP") {
+    if (runtime.onlineSessionStartedAt) {
+      const elapsedSec = Math.max(
+        0,
+        Math.floor((now.getTime() - new Date(runtime.onlineSessionStartedAt).getTime()) / 1000)
+      );
+      runtime.onlineSecondsToday = (runtime.onlineSecondsToday || 0) + elapsedSec;
+      runtime.onlineSessionStartedAt = null;
+    }
+    runtime.isOnline = false;
+    runtime.statusText = "OFFLINE";
+    await runtime.save();
+  }
+
+  await recordAudit({
+    actorUserId: userId,
+    action: "RIDER_LOGOUT",
+    entity: "users",
+    entityId: userId,
+  });
+
+  return { loggedOut: true };
+}
+
 module.exports = {
   determineCurrentStep,
   registerRider,
@@ -854,4 +899,5 @@ module.exports = {
   loginRider,
   refreshTokens,
   updateContact,
+  logoutRider,
 };

@@ -8,6 +8,7 @@ const {
   getAllOrders,
   getVendorOrders,
   respondToVendorOrder,
+  getOrderTracking,
 } = require("./orders.controller");
 
 function createOrderRoutes(config) {
@@ -18,6 +19,9 @@ function createOrderRoutes(config) {
 
   // Admin route (requires admin Bearer token)
   router.get("/all", verifyAdmin, getAllOrders);
+
+  // Customer live delivery tracking, PIN & shared proof URLs (must precede /:userId)
+  router.get("/tracking/:orderId", authenticateUser(config.jwtSecret), getOrderTracking);
 
   // User route by userId in params (does NOT require authentication)
   router.get("/:userId", getOrdersByUserId);

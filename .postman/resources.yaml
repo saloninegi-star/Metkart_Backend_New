@@ -22,10 +22,15 @@ cloudResources:
     ../postman/collections/Bummps Dating App - Spotify Integration API: 254f4018-b750-40d3-8dda-69d062ce5d4f
     ../postman/collections/DatingApp API: 3cbe2ef7-c9b1-4c96-855e-5da5d1d10abe
     ../postman/collections/Bummps_Community_Polls_API: 768e6741-128b-46d0-b52b-c77cbee27d23
-    ../postman/collections/Clean7 - Billing Module: 296db3f0-0516-40c3-a7e6-8c34e0b6ece5
     ../postman/collections/Clean7 - Customer Location & Branch Filtering: b8cd99b5-265b-46ef-8719-17d88590b1d5
     ../postman/collections/Clean7 - Frontend Integration (Customer Location & Branch Filter: ec027c62-d5dd-4e5e-aa98-b1785f80b5d1
     ../postman/collections/Metkart Rider Password Reset API: fdf0eb69-4458-411b-87df-e2682005415d
+    ../postman/collections/Clean7 - Reviews Module: 77968ab4-dd29-4cf6-9dba-dcfa347b95a2
+    ../postman/collections/Clean7 - Persistent Cart Module: 83972920-d902-4667-9442-b4a2bd7aea62
+    ../postman/collections/Clean7 - Admin Billing Module: ea7dc331-294b-4976-bba4-b0c72c136977
+    ../postman/collections/Metkart Rider Operations API (Post-Onboarding): 35bc8848-151a-4a78-af1f-f80495eea3aa
+    ../postman/collections/OurListing – Shared Password Reset & OTP Flow: a4f10b47-4525-486f-8258-dbd8428560a3
+    ../postman/collections/Clean7 Backend — Complete API Collection: adf0a3f9-d805-44d7-882d-88665e41d863
 resourceNameMappings:
   specs:
     - ../postman/specs/hello/hello.json: hello
