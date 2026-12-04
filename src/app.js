@@ -42,6 +42,7 @@ const userAuthRoutes = require("./modules/user/auth/userAuth.router");
 const createOrderRoutes = require("./modules/user/orders/orders.routes");
 const createDiningRoutes = require("./modules/user/food/dinning/dining.routes");
 const createMenuRoutes = require("./modules/user/food/menu/menu.routes");
+const createFoodRatingRoutes = require("./modules/user/food/rating/rating.routes");
 
 // ==========================================
 // Delivery / Rider App Routes
@@ -191,6 +192,7 @@ function createApp(config) {
   app.use("/api/user/food/dining", createDiningRoutes(config));
   app.use("/api/user/food/dinning", createDiningRoutes(config));
   app.use("/api/user/food/menu", createMenuRoutes(config));
+  app.use("/api/user/food/ratings", createFoodRatingRoutes(config));
 
   app.get(
     "/api/v1/user-app/me",

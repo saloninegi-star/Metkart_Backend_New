@@ -588,6 +588,7 @@ exports.completeRegistration = async (req, res) => {
       });
     }
 
+
     if (!vendor.isEmailVerified) {
       return res.status(403).json({
         success: false,
