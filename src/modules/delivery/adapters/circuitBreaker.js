@@ -33,9 +33,10 @@ class CircuitBreaker {
 
     while (attempt < maxAttempts) {
       attempt += 1;
+      let timeoutId;
       try {
         const timeoutPromise = new Promise((_, reject) => {
-          setTimeout(() => {
+          timeoutId = setTimeout(() => {
             reject(new AppError("PROVIDER_UNAVAILABLE", 502, `Provider ${this.name} timed out`));
           }, this.callTimeoutMs);
         });
@@ -51,6 +52,10 @@ class CircuitBreaker {
         }
         // Exponential backoff before retry
         await new Promise((resolve) => setTimeout(resolve, Math.pow(2, attempt) * 100));
+      } finally {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+        }
       }
     }
   }

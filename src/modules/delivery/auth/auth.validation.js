@@ -90,6 +90,12 @@ const refreshSchema = z
   })
   .strict();
 
+const logoutSchema = z
+  .object({
+    refreshToken: z.string().min(1).optional(),
+  })
+  .strict();
+
 const contactSchema = z
   .object({
     phone: z.string().regex(phoneRegex, "Phone must be a valid 10-digit Indian mobile number starting with 6-9"),
@@ -104,5 +110,6 @@ module.exports = {
   resetPasswordSchema,
   loginSchema,
   refreshSchema,
+  logoutSchema,
   contactSchema,
 };

@@ -37,6 +37,18 @@ const envSchema = z.object({
   ACCIDENTAL_COVER_INR: z.coerce.number().int().positive().default(1000000),
   SELFIE_MAX_ATTEMPTS_PER_DAY: z.coerce.number().int().positive().default(5),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
+  DAILY_TARGET_INR: z.coerce.number().positive().default(800),
+  DAILY_TARGET_RIDES: z.coerce.number().int().positive().default(5),
+  DAILY_TARGET_BONUS_INR: z.coerce.number().positive().default(150),
+  PEAK_BONUS_INR: z.coerce.number().nonnegative().default(15),
+  WELCOME_BONUS_INR: z.coerce.number().positive().default(100),
+  WELCOME_BONUS_TRIPS: z.coerce.number().int().positive().default(5),
+  PLATINUM_TARGET_TRIPS: z.coerce.number().int().positive().default(25),
+  OFFER_TTL_SECONDS: z.coerce.number().int().positive().default(20),
+  MIN_PAYOUT_INR: z.coerce.number().positive().default(10),
+  GEOFENCE_RADIUS_METERS: z.coerce.number().positive().default(300),
+  STRICT_GEOFENCE_CHECK: z.coerce.boolean().default(false),
+  POD_WEBHOOK_SECRET: z.string().optional(),
 });
 
 function getDeliveryEnv() {

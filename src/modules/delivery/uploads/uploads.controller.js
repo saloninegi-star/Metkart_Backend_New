@@ -13,7 +13,15 @@ async function postUpload(req, res, next) {
       throw new AppError("VALIDATION_ERROR", 422, "file is required");
     }
 
-    const result = await uploadsService.uploadFile(req.rider.id, purpose, file);
+    const metadata = {};
+    if (req.body?.captureSource) metadata.captureSource = String(req.body.captureSource);
+    if (req.body?.assignmentId) metadata.assignmentId = String(req.body.assignmentId);
+    if (req.body?.stampLabel) metadata.stampLabel = String(req.body.stampLabel).slice(0, 160);
+    if (req.body?.capturedAt) metadata.capturedAt = String(req.body.capturedAt);
+    if (req.body?.lat !== undefined) metadata.lat = Number(req.body.lat);
+    if (req.body?.lng !== undefined) metadata.lng = Number(req.body.lng);
+
+    const result = await uploadsService.uploadFile(req.rider.id, purpose, file, metadata);
     return res.status(201).json({
       success: true,
       data: result,

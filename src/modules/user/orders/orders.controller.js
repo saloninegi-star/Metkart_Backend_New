@@ -3,6 +3,10 @@ const ApiError = require("../../../utils/ApiError");
 const asyncHandler = require("../../../utils/async-handler");
 const Product = require("../../vendor/products/product.model");
 const Order = require("./order.model");
+const { DeliveryAssignment, RiderRuntimeState } = require("../../delivery/models");
+const { decryptAesGcm } = require("../../delivery/lib/crypto");
+const { deliveryEnv } = require("../../delivery/config/env");
+const { signFileIdsMap } = require("../../delivery/lib/runtime");
 
 const createOrder = asyncHandler(async (req, res) => {
   const { userId, productIds } = req.body || {};
@@ -162,9 +166,96 @@ const getOrdersByVendorId = asyncHandler(async (req, res) => {
   });
 });
 
+const getOrderTracking = asyncHandler(async (req, res) => {
+  const { orderId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(orderId)) {
+    throw new ApiError(400, "A valid orderId is required");
+  }
+
+  const order = await Order.findById(orderId).lean();
+  if (!order) {
+    throw new ApiError(404, "Order not found");
+  }
+  if (String(order.userId) !== String(req.user._id)) {
+    throw new ApiError(403, "You are not authorized to view tracking for this order");
+  }
+
+  let assignment = null;
+  if (order.assignmentId) {
+    assignment = await DeliveryAssignment.findById(order.assignmentId).lean();
+  } else {
+    assignment = await DeliveryAssignment.findOne({
+      sourceType: "USER_ORDER",
+      sourceOrderId: order._id,
+    }).lean();
+  }
+
+  let riderLocation = null;
+  if (assignment?.riderId) {
+    const runtime = await RiderRuntimeState.findOne({ riderId: assignment.riderId }).lean();
+    if (runtime?.currentLocation?.coordinates) {
+      riderLocation = {
+        lng: runtime.currentLocation.coordinates[0],
+        lat: runtime.currentLocation.coordinates[1],
+        lastLocationAt: runtime.lastLocationAt,
+      };
+    }
+  }
+
+  const signedProofs = assignment
+    ? await signFileIdsMap([
+        assignment.pickupPhotoFileId,
+        assignment.deliveryItemPhotoFileId,
+        assignment.deliverySelfieFileId,
+      ])
+    : new Map();
+
+  let customerDeliveryPin = null;
+  if (assignment?.customerDeliveryPinEnc) {
+    customerDeliveryPin = decryptAesGcm(
+      assignment.customerDeliveryPinEnc,
+      deliveryEnv.DATA_ENCRYPTION_KEY
+    );
+  }
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      orderId: String(order._id),
+      orderStatus: order.status,
+      deliveryStatus: assignment?.status || order.deliveryStatus || "UNASSIGNED",
+      orderCode: assignment?.orderCode || null,
+      customerDeliveryPin,
+      riderLocation,
+      payment: assignment
+        ? {
+            paymentMode: assignment.paymentMode,
+            collectibleAmount: assignment.collectibleAmount || 0,
+            podStatus: assignment.podStatus,
+            podQrPayload: assignment.podQrPayload || null,
+          }
+        : null,
+      proofs: assignment
+        ? {
+            pickupPhoto: assignment.pickupPhotoFileId
+              ? signedProofs.get(String(assignment.pickupPhotoFileId)) || null
+              : null,
+            deliveryItemPhoto: assignment.deliveryItemPhotoFileId
+              ? signedProofs.get(String(assignment.deliveryItemPhotoFileId)) || null
+              : null,
+            deliverySelfie: assignment.deliverySelfieFileId
+              ? signedProofs.get(String(assignment.deliverySelfieFileId)) || null
+              : null,
+          }
+        : null,
+    },
+  });
+});
+
 module.exports = {
   createOrder,
   getOrdersByUserId,
   getAllOrders,
   getOrdersByVendorId,
+  getOrderTracking,
 };

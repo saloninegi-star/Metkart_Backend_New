@@ -8,7 +8,9 @@ const {
   resetPasswordSchema,
   loginSchema,
   refreshSchema,
+  logoutSchema,
 } = require("./auth.validation");
+const riderAuth = require("../middleware/riderAuth.middleware");
 const validate = require("../middleware/validate.middleware");
 const idempotencyMiddleware = require("../middleware/idempotency.middleware");
 const {
@@ -69,6 +71,13 @@ router.post(
   authRateLimiter,
   validate({ body: refreshSchema }),
   authController.refresh
+);
+
+router.post(
+  "/logout",
+  riderAuth,
+  validate({ body: logoutSchema }),
+  authController.logout
 );
 
 module.exports = router;

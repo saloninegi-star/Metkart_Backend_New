@@ -9,7 +9,9 @@ const {
   forgotPasswordSchema,
   resetPasswordSchema,
   refreshSchema,
+  logoutSchema,
 } = require("../delivery/auth/auth.validation");
+const riderAuth = require("../delivery/middleware/riderAuth.middleware");
 const validate = require("../delivery/middleware/validate.middleware");
 const idempotencyMiddleware = require("../delivery/middleware/idempotency.middleware");
 
@@ -90,6 +92,13 @@ function createAuthRoutes(config) {
     authRateLimit,
     validate({ body: refreshSchema }),
     deliveryAuthController.refresh
+  );
+
+  router.post(
+    "/logout",
+    riderAuth,
+    validate({ body: logoutSchema }),
+    deliveryAuthController.logout
   );
 
   return router;

@@ -18,6 +18,7 @@ const AppError = require("../lib/AppError");
 const { recordAudit } = require("../lib/audit");
 const { storageProvider } = require("../adapters");
 const { deliveryEnv } = require("../config/env");
+const { ensureRuntimeState, createRiderNotification } = require("../lib/runtime");
 
 async function listRiders({ status, q, page = 1, limit = 20 }) {
   const parsedPage = Math.max(1, parseInt(page, 10) || 1);
@@ -256,9 +257,25 @@ async function reviewRider(adminId, riderId, { decision, reason, stepsToRedo = [
           {
             medicalCoverInr: deliveryEnv.MEDICAL_COVER_INR,
             accidentalCoverInr: deliveryEnv.ACCIDENTAL_COVER_INR,
-            status: "PENDING",
+            status: "ACTIVE",
           },
           { upsert: true, new: true, session }
+        );
+
+        await ensureRuntimeState(riderId, {
+          referenceNumber: profile.referenceNumber,
+          session,
+        });
+
+        await createRiderNotification(
+          {
+            riderId,
+            title: "Onboarding Approved!",
+            body: `Welcome to GoMetkart Rider! Complete ${deliveryEnv.WELCOME_BONUS_TRIPS} deliveries to unlock your ₹${deliveryEnv.WELCOME_BONUS_INR} welcome bonus.`,
+            category: "APPROVAL",
+            actionRoute: "/dashboard/welcome",
+          },
+          session
         );
       } else if (decision === "REQUEST_CHANGES") {
         await RiderProfile.findOneAndUpdate(
