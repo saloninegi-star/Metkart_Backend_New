@@ -1,6 +1,18 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 
+const userLocationSchema = new mongoose.Schema(
+  {
+    address: { type: String, trim: true, default: "" },
+    city: { type: String, trim: true, default: "" },
+    state: { type: String, trim: true, default: "" },
+    pincode: { type: String, trim: true, default: "" },
+    latitude: { type: Number, default: null },
+    longitude: { type: Number, default: null },
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     fullName: {
@@ -24,6 +36,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: [true, "Current address is required"],
       trim: true,
+    },
+    location: {
+      type: userLocationSchema,
+      default: () => ({}),
     },
     passwordHash: {
       type: String,

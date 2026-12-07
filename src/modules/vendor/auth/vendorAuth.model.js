@@ -45,6 +45,7 @@ const locationSchema = new mongoose.Schema(
     pincode: { type: String, trim: true, default: '' },
     nearbyLandmark: { type: String, trim: true, default: '' },
     landmark: { type: String, trim: true, default: '' },
+    address: { type: String, trim: true, default: '' },
     latitude: { type: Number, default: null },
     longitude: { type: Number, default: null },
     formattedAddress: { type: String, trim: true, default: '' },
@@ -294,6 +295,19 @@ const vendorSchema = new mongoose.Schema(
       type: String,
       enum: ['pending', 'active', 'blocked'],
       default: 'active',
+    },
+    isOnline: {
+      type: Boolean,
+      default: false,
+    },
+    availabilityStatus: {
+      type: String,
+      enum: ['online', 'offline'],
+      default: 'offline',
+    },
+    availabilityUpdatedAt: {
+      type: Date,
+      default: null,
     },
   },
   { timestamps: true }

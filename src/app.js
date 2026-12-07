@@ -43,6 +43,9 @@ const createOrderRoutes = require("./modules/user/orders/orders.routes");
 const createDiningRoutes = require("./modules/user/food/dinning/dining.routes");
 const createMenuRoutes = require("./modules/user/food/menu/menu.routes");
 const createFoodRatingRoutes = require("./modules/user/food/rating/rating.routes");
+const nearbyRoutes = require("./modules/nearby/nearby.routes");
+const createLocationRoutes = require("./modules/location/location.routes");
+const createUserMechanicsRoutes = require("./modules/user/mechanics/mechanics.routes");
 
 // ==========================================
 // Delivery / Rider App Routes
@@ -193,6 +196,9 @@ function createApp(config) {
   app.use("/api/user/food/dinning", createDiningRoutes(config));
   app.use("/api/user/food/menu", createMenuRoutes(config));
   app.use("/api/user/food/ratings", createFoodRatingRoutes(config));
+  app.use("/api/user/mechanics", createUserMechanicsRoutes(config));
+  app.use("/api/nearby", nearbyRoutes);
+  app.use("/api/location", createLocationRoutes(config));
 
   app.get(
     "/api/v1/user-app/me",
