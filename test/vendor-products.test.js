@@ -1,11 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const jwt = require("jsonwebtoken");
 const request = require("supertest");
 const { createApp } = require("../src/app");
 const Product = require("../src/modules/vendor/products/product.model");
+const Vendor = require("../src/modules/vendor/auth/vendorAuth.model");
 const {
   createProduct,
   deleteProduct,
+  toggleProductStock,
   updateProduct,
 } = require("../src/modules/vendor/products/products.controller");
 
@@ -32,6 +35,9 @@ test("vendor product mutations require a bearer token", async () => {
   const protectedRoutes = [
     ["post", "/api/vendor/products"],
     ["put", "/api/vendor/products/product-1"],
+    ["patch", "/api/vendor/products/product-1/stock"],
+    ["put", "/api/vendor/products/product-1/stock"],
+    ["patch", "/api/vendor/products/product-1/in-stock"],
     ["delete", "/api/vendor/products/product-1"],
   ];
 
@@ -293,6 +299,203 @@ test("public product listing includes vendor-created drafts", async () => {
     assert.equal(response.body.data.length, 1);
     assert.equal(response.body.data[0].title, "Organic Honey");
     assert.equal(response.body.data[0].status, "draft");
+  } finally {
+    Product.find = originalFind;
+  }
+});
+
+test("createProduct sets inStock based on payload or availableQuantity and updateProduct supports inStock", async () => {
+  const originalCreate = Product.create;
+  const originalFindOne = Product.findOne;
+  const vendorId = "507f1f77bcf86cd799439011";
+  Product.create = async (data) => ({ _id: "product-1", ...data });
+
+  try {
+    const resCreate = responseRecorder();
+    await createProduct(
+      {
+        vendor: { _id: vendorId },
+        body: {
+          title: "Paneer Butter Masala",
+          category: "Main Course",
+          description: "Rich tomato gravy",
+          weightVolume: "300g",
+          price: "240",
+          availableQuantity: "12",
+          inStock: "false",
+        },
+        files: [],
+      },
+      resCreate,
+      (error) => {
+        throw error;
+      }
+    );
+    assert.equal(resCreate.statusCode, 201);
+    assert.equal(resCreate.body.data.inStock, false);
+
+    const existing = {
+      _id: "product-1",
+      vendorId,
+      title: "Paneer Butter Masala",
+      category: "Main Course",
+      description: "Rich tomato gravy",
+      weightVolume: "300g",
+      price: 240,
+      availableQuantity: 12,
+      inStock: false,
+      images: [],
+      status: "draft",
+      async save() {},
+    };
+    Product.findOne = async () => existing;
+
+    const resUpdate = responseRecorder();
+    await updateProduct(
+      {
+        vendor: { _id: vendorId },
+        params: { productId: "product-1" },
+        body: { inStock: "true" },
+        files: [],
+      },
+      resUpdate,
+      (error) => {
+        throw error;
+      }
+    );
+    assert.equal(resUpdate.statusCode, 200);
+    assert.equal(resUpdate.body.data.inStock, true);
+  } finally {
+    Product.create = originalCreate;
+    Product.findOne = originalFindOne;
+  }
+});
+
+test("PATCH /api/vendor/products/:productId/stock toggles and sets inStock with vendor ownership and validation", async () => {
+  const originalVendorFindById = Vendor.findById;
+  const originalProductFindOne = Product.findOne;
+  const secret = process.env.JWT_SECRET || "your_metkart_jwt_secret_key";
+  const vendorId = "507f1f77bcf86cd799439011";
+
+  let saveCount = 0;
+  const product = {
+    _id: "507f1f77bcf86cd799439055",
+    vendorId,
+    title: "Paneer Butter Masala",
+    category: "Main Course",
+    description: "Rich gravy",
+    weightVolume: "300g",
+    price: 240,
+    availableQuantity: 15,
+    inStock: true,
+    images: [],
+    status: "published",
+    async save() {
+      saveCount += 1;
+      return this;
+    },
+  };
+
+  Vendor.findById = async () => ({
+    _id: vendorId,
+    email: "vendor@example.com",
+    isEmailVerified: true,
+    status: "active",
+  });
+  Product.findOne = async (query) => {
+    if (query._id === product._id && String(query.vendorId) === vendorId) {
+      return product;
+    }
+    return null;
+  };
+
+  try {
+    const token = jwt.sign(
+      { id: vendorId, email: "vendor@example.com", role: "vendor" },
+      secret
+    );
+    const app = createApp({ jwtSecret: secret, corsOrigin: "*" });
+
+    // 1. Explicit false sets out of stock
+    const outRes = await request(app)
+      .patch(`/api/vendor/products/${product._id}/stock`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ inStock: false });
+    assert.equal(outRes.status, 200);
+    assert.equal(outRes.body.success, true);
+    assert.equal(outRes.body.message, "Product marked as out of stock");
+    assert.equal(outRes.body.data.inStock, false);
+    assert.equal(saveCount, 1);
+
+    // 2. Empty body flips back to true
+    const flipRes = await request(app)
+      .patch(`/api/vendor/products/${product._id}/stock`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({});
+    assert.equal(flipRes.status, 200);
+    assert.equal(flipRes.body.message, "Product marked as in stock");
+    assert.equal(flipRes.body.data.inStock, true);
+    assert.equal(saveCount, 2);
+
+    // 3. PUT /in-stock or /stock with explicit boolean works
+    const putRes = await request(app)
+      .put(`/api/vendor/products/${product._id}/stock`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ inStock: false });
+    assert.equal(putRes.status, 200);
+    assert.equal(putRes.body.data.inStock, false);
+
+    // 4. Invalid boolean or unsupported field -> 400
+    const badBoolRes = await request(app)
+      .patch(`/api/vendor/products/${product._id}/stock`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ inStock: "maybe" });
+    assert.equal(badBoolRes.status, 400);
+
+    const badFieldRes = await request(app)
+      .patch(`/api/vendor/products/${product._id}/stock`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ price: 999 });
+    assert.equal(badFieldRes.status, 400);
+
+    // 5. Non-existent or other vendor's product -> 404
+    const notFoundRes = await request(app)
+      .patch("/api/vendor/products/other-vendor-product/stock")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ inStock: true });
+    assert.equal(notFoundRes.status, 404);
+  } finally {
+    Vendor.findById = originalVendorFindById;
+    Product.findOne = originalProductFindOne;
+  }
+});
+
+test("GET /api/vendor/products supports optional inStock query filter", async () => {
+  const originalFind = Product.find;
+  const queries = [];
+  Product.find = (query) => {
+    queries.push(query);
+    return {
+      sort: async () => [],
+    };
+  };
+
+  try {
+    const app = createApp({
+      jwtSecret: "test-secret-that-is-long-enough-for-this-test",
+      corsOrigin: "*",
+    });
+
+    const resTrue = await request(app).get("/api/vendor/products?inStock=true");
+    assert.equal(resTrue.status, 200);
+    assert.deepEqual(queries[0], { inStock: true });
+
+    const resFalse = await request(app).get("/api/vendor/products?inStock=false");
+    assert.equal(resFalse.status, 200);
+    assert.deepEqual(queries[1], { inStock: false });
+
+    const resInvalid = await request(app).get("/api/vendor/products?inStock=invalid");
+    assert.equal(resInvalid.status, 400);
   } finally {
     Product.find = originalFind;
   }

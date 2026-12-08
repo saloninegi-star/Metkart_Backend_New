@@ -12,8 +12,21 @@ const editableFields = new Set([
   "expiryDate",
   "price",
   "availableQuantity",
+  "inStock",
   "status",
 ]);
+
+function parseBooleanFlag(rawValue, fieldName) {
+  if (typeof rawValue === "boolean") {
+    return rawValue;
+  }
+  if (typeof rawValue === "string") {
+    const normalized = rawValue.trim().toLowerCase();
+    if (["true", "1", "yes"].includes(normalized)) return true;
+    if (["false", "0", "no"].includes(normalized)) return false;
+  }
+  throw new ApiError(400, `${fieldName} must be a boolean`);
+}
 
 function removeFile(filePath) {
   const resolvedPath = path.resolve(filePath);
@@ -40,10 +53,17 @@ function imageMetadata(files) {
 
 function publicProduct(product) {
   const value = typeof product.toObject === "function" ? product.toObject() : product;
+  const inStock =
+    typeof value.inStock === "boolean"
+      ? value.inStock
+      : value.availableQuantity !== undefined
+        ? Number(value.availableQuantity) > 0
+        : true;
   return {
     ...value,
     id: String(value._id),
     vendorId: String(value.vendorId),
+    inStock,
     images: (value.images || []).map((image, index) => ({
       filename: image.filename,
       mimeType: image.mimeType,
@@ -110,6 +130,12 @@ function parseProductData(body, partial) {
     result[key] = numberValue;
   }
 
+  if (data.inStock !== undefined) {
+    result.inStock = parseBooleanFlag(data.inStock, "inStock");
+  } else if (!partial) {
+    result.inStock = result.availableQuantity > 0;
+  }
+
   if (data.status !== undefined) {
     if (!["draft", "published"].includes(data.status)) {
       throw new ApiError(400, "status must be draft or published");
@@ -130,7 +156,11 @@ function validatePublishedImages(status, images) {
 
 exports.listProducts = async (req, res, next) => {
   try {
-    const products = await Product.find({}).sort({ createdAt: -1 });
+    const query = {};
+    if (req.query?.inStock !== undefined && req.query.inStock !== "") {
+      query.inStock = parseBooleanFlag(req.query.inStock, "inStock");
+    }
+    const products = await Product.find(query).sort({ createdAt: -1 });
     return res.status(200).json({
       success: true,
       data: products.map(publicProduct),
@@ -183,6 +213,50 @@ exports.updateProduct = async (req, res, next) => {
     return res.status(200).json({ success: true, data: publicProduct(product) });
   } catch (error) {
     if (!saved) removeUploadedFiles(req);
+    return next(error);
+  }
+};
+
+exports.toggleProductStock = async (req, res, next) => {
+  try {
+    const body = req.body;
+    if (body !== undefined && (body === null || typeof body !== "object" || Array.isArray(body))) {
+      throw new ApiError(400, "Request body must be a JSON object");
+    }
+
+    const keys = body ? Object.keys(body) : [];
+    const unknownFields = keys.filter((key) => key !== "inStock");
+    if (unknownFields.length) {
+      throw new ApiError(400, `Unsupported stock toggle fields: ${unknownFields.join(", ")}`);
+    }
+
+    const product = await Product.findOne({
+      _id: req.params.productId,
+      vendorId: req.vendor._id,
+    });
+    if (!product) throw new ApiError(404, "Product not found");
+
+    const currentStock =
+      typeof product.inStock === "boolean"
+        ? product.inStock
+        : product.availableQuantity !== undefined
+          ? Number(product.availableQuantity) > 0
+          : true;
+
+    const nextStock =
+      body && Object.hasOwn(body, "inStock") && body.inStock !== undefined
+        ? parseBooleanFlag(body.inStock, "inStock")
+        : !currentStock;
+
+    product.inStock = nextStock;
+    await product.save();
+
+    return res.status(200).json({
+      success: true,
+      message: nextStock ? "Product marked as in stock" : "Product marked as out of stock",
+      data: publicProduct(product),
+    });
+  } catch (error) {
     return next(error);
   }
 };

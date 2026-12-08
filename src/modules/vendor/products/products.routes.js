@@ -9,6 +9,9 @@ router.get("/", controller.listProducts);
 router.post("/", authenticateVendor(), uploadProductImages, controller.createProduct);
 router.get("/:productId/images/:filename", controller.getProductImage);
 router.put("/:productId", authenticateVendor(), uploadProductImages, controller.updateProduct);
+router.patch("/:productId/stock", authenticateVendor(), controller.toggleProductStock);
+router.put("/:productId/stock", authenticateVendor(), controller.toggleProductStock);
+router.patch("/:productId/in-stock", authenticateVendor(), controller.toggleProductStock);
 router.delete("/:productId", authenticateVendor(), controller.deleteProduct);
 
 module.exports = router;

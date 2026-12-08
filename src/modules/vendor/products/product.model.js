@@ -57,6 +57,10 @@ const productSchema = new mongoose.Schema(
       min: 0,
       validate: Number.isInteger,
     },
+    inStock: {
+      type: Boolean,
+      default: true,
+    },
     images: {
       type: [productImageSchema],
       default: [],
