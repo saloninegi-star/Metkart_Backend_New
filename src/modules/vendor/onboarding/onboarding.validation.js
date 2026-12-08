@@ -80,6 +80,8 @@ const roleSchemas = {
       "supportedVehicles",
       "serviceCategories",
       "yearsExperience",
+      "serviceCharge",
+      "emergencyAvailable",
       "timing",
       "openTime",
       "closeTime",
@@ -162,6 +164,7 @@ function validateOnboardingData(type, data, files, requireComplete) {
         "tradeLicenseRegistered",
         "pickupAvailable",
         "diningAvailable",
+        "emergencyAvailable",
         "termsAccepted",
       ].includes(key)
     ) {
@@ -287,15 +290,15 @@ function validateOnboardingData(type, data, files, requireComplete) {
       } else {
         value[key] = yearsExperience;
       }
-    } else if (key === "costForTwo") {
-      const cost =
+    } else if (["costForTwo", "serviceCharge"].includes(key)) {
+      const amount =
         typeof fieldValue === "string" && fieldValue.trim() !== ""
           ? Number(fieldValue)
           : fieldValue;
-      if (typeof cost !== "number" || Number.isNaN(cost) || cost < 0) {
-        errors.push("costForTwo must be a positive number");
+      if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
+        errors.push(`${key} must be a positive number`);
       } else {
-        value[key] = cost;
+        value[key] = amount;
       }
     } else if (["latitude", "longitude"].includes(key)) {
       const coordinate =
@@ -348,8 +351,13 @@ function validateOnboardingData(type, data, files, requireComplete) {
         openDays: value.openDays || value.timing?.openDays || [],
       };
     }
-    if (value.yearsExperience === undefined) {
-      value.yearsExperience = 0;
+    if (requireComplete) {
+      if (value.yearsExperience === undefined) {
+        value.yearsExperience = 0;
+      }
+      if (value.emergencyAvailable === undefined) {
+        value.emergencyAvailable = false;
+      }
     }
   }
   if (type === "shopkeeper") {

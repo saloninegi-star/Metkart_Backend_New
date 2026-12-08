@@ -25,7 +25,13 @@ const BUSINESS_NAME_FIELDS = {
 const ROLE_PROFILE_FIELDS = {
   shopkeeper: [],
   restaurant: ["cuisineTypes"],
-  mechanic: ["serviceCategories", "yearsExperience"],
+  mechanic: [
+    "serviceCategories",
+    "servicesOffered",
+    "yearsExperience",
+    "serviceCharge",
+    "emergencyAvailable",
+  ],
   scrapVendor: ["scrapCategories", "pickupAvailable"],
 };
 const PUBLIC_FORM_FIELDS = [
@@ -46,7 +52,10 @@ const PUBLIC_FORM_FIELDS = [
   "shopkeeperName",
   "garageName",
   "serviceCategories",
+  "servicesOffered",
   "yearsExperience",
+  "serviceCharge",
+  "emergencyAvailable",
   "businessName",
   "scrapCategories",
   "pickupAvailable",
@@ -69,6 +78,7 @@ function publicFiles(files, type) {
 }
 
 async function getProfileDetails(vendor) {
+  const vendorType = vendor.onboardingType || vendor.roleType;
   const form = vendor.onboardingData || {};
   const validId = (id) => mongoose.Types.ObjectId.isValid(id);
   const [businessType, vendorShopType, productCategory] = await Promise.all([
@@ -103,7 +113,7 @@ async function getProfileDetails(vendor) {
     email: vendor.email,
     isEmailVerified: vendor.isEmailVerified,
     isProfileComplete: vendor.isProfileComplete,
-    type: vendor.onboardingType,
+    type: vendorType,
     status: vendor.status,
     onboardingStatus: vendor.onboardingStatus,
     reason: vendor.onboardingReason ?? null,
@@ -112,7 +122,7 @@ async function getProfileDetails(vendor) {
     productCategoryName:
       category?.productCategoryName ?? category?.name ?? null,
     form: publicForm,
-    files: publicFiles(vendor.onboardingFiles, vendor.onboardingType),
+    files: publicFiles(vendor.onboardingFiles, vendorType),
     createdAt: vendor.createdAt,
     updatedAt: vendor.updatedAt,
   };
@@ -132,7 +142,8 @@ exports.getProfile = async (req, res, next) => {
 exports.updateProfile = async (req, res, next) => {
   try {
     const vendor = req.vendor;
-    if (!vendor.onboardingType) {
+    const vendorType = vendor.onboardingType || vendor.roleType;
+    if (!vendorType) {
       throw new ApiError(409, "Vendor onboarding has not been started");
     }
 
@@ -146,8 +157,8 @@ exports.updateProfile = async (req, res, next) => {
 
     const allowedFields = new Set([
       ...COMMON_PROFILE_FIELDS,
-      BUSINESS_NAME_FIELDS[vendor.onboardingType],
-      ...(ROLE_PROFILE_FIELDS[vendor.onboardingType] || []),
+      BUSINESS_NAME_FIELDS[vendorType],
+      ...(ROLE_PROFILE_FIELDS[vendorType] || []),
     ]);
     const unsupportedFields = Object.keys(updates).filter(
       (key) => !allowedFields.has(key)
@@ -160,7 +171,7 @@ exports.updateProfile = async (req, res, next) => {
     }
 
     const validated = validateOnboardingData(
-      vendor.onboardingType,
+      vendorType,
       updates,
       {},
       false
@@ -182,6 +193,39 @@ exports.updateProfile = async (req, res, next) => {
           }
         : {}),
     };
+
+    if (vendorType === "mechanic") {
+      const prevMech =
+        typeof vendor.mechanicDetails?.toObject === "function"
+          ? vendor.mechanicDetails.toObject()
+          : { ...(vendor.mechanicDetails || {}) };
+
+      vendor.mechanicDetails = {
+        ...prevMech,
+        ...(validated.value.garageName !== undefined
+          ? {
+              garageName: validated.value.garageName,
+              mechanicName: validated.value.garageName,
+            }
+          : {}),
+        ...(validated.value.serviceCategories !== undefined
+          ? { serviceCategories: validated.value.serviceCategories }
+          : {}),
+        ...(validated.value.servicesOffered !== undefined
+          ? { servicesOffered: validated.value.servicesOffered }
+          : {}),
+        ...(validated.value.yearsExperience !== undefined
+          ? { yearsExperience: validated.value.yearsExperience }
+          : {}),
+        ...(validated.value.serviceCharge !== undefined
+          ? { serviceCharge: validated.value.serviceCharge }
+          : {}),
+        ...(validated.value.emergencyAvailable !== undefined
+          ? { emergencyAvailable: validated.value.emergencyAvailable }
+          : {}),
+      };
+    }
+
     await vendor.save();
 
     return res.status(200).json({

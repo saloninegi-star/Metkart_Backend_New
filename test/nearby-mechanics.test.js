@@ -298,3 +298,131 @@ test("GET /api/user/mechanics/nearby filters by active onboarded mechanics withi
     Vendor.find = originalVendorFind;
   }
 });
+
+test("GET /api/user/mechanics/nearby exposes card UI fields (serviceCharge, yearsExperience, specialties, emergency, photo, verified, rating) and supports filter tabs", async () => {
+  const originalUserFindById = User.findById;
+  const originalVendorFind = Vendor.find;
+
+  const userId = "507f1f77bcf86cd799439013";
+  User.findById = async () => ({
+    _id: userId,
+    isVerified: true,
+    status: "active",
+    deletedAt: null,
+    location: { latitude: 28.6139, longitude: 77.209 },
+  });
+
+  const mechanicsList = [
+    // Closer (~2.1 km), lower rating (4.5), not emergency
+    {
+      _id: "507f1f77bcf86cd799439201",
+      ownerFullName: "Vikram Singh",
+      mobileNumber: "9876500001",
+      roleType: "mechanic",
+      onboardingType: "mechanic",
+      onboardingStatus: "submitted",
+      status: "active",
+      deletedAt: null,
+      mechanicDetails: {
+        garageName: "Metro Motors",
+        servicesOffered: ["General Service"],
+        serviceCategories: ["General Service"],
+        yearsExperience: 5,
+        serviceCharge: 350,
+        emergencyAvailable: false,
+        rating: { average: 4.5, count: 12 },
+        photos: { workshopFront: "/api/vendor/onboarding/mechanic/files/metro.jpg" },
+      },
+      location: { latitude: 28.6315, longitude: 77.2167, city: "New Delhi", state: "Delhi" },
+    },
+    // Slightly farther (~7.2 km), highest rating (4.8), EV + Emergency, approved (verified)
+    {
+      _id: "507f1f77bcf86cd799439202",
+      ownerFullName: "Anjali Verma",
+      mobileNumber: "9876500002",
+      roleType: "mechanic",
+      onboardingType: "mechanic",
+      onboardingStatus: "approved",
+      status: "active",
+      deletedAt: null,
+      mechanicDetails: {
+        garageName: "GreenCare Auto",
+        servicesOffered: ["EV Specialist", "General Service"],
+        serviceCategories: ["EV Specialist"],
+        yearsExperience: 10,
+        serviceCharge: 500,
+        emergencyAvailable: true,
+        rating: { average: 4.8, count: 34 },
+        photos: { workshopFront: "/api/vendor/onboarding/mechanic/files/greencare.jpg" },
+      },
+      location: { latitude: 28.6689, longitude: 77.248, city: "New Delhi", state: "Delhi" },
+    },
+  ];
+
+  Vendor.find = () => ({
+    select() {
+      return this;
+    },
+    async lean() {
+      return mechanicsList;
+    },
+  });
+
+  try {
+    const app = makeApp();
+    const token = makeUserToken(userId);
+
+    // 1. Default / All Mechanics -> nearest first + full card metadata
+    const resAll = await request(app)
+      .get("/api/user/mechanics/nearby?rangeId=1-10")
+      .set("Authorization", `Bearer ${token}`);
+    assert.equal(resAll.status, 200);
+    assert.equal(resAll.body.data.activeFilter, "all");
+    assert.equal(resAll.body.data.mechanics[0].businessName, "Metro Motors");
+    assert.equal(resAll.body.data.mechanics[0].serviceCharge, 350);
+    assert.equal(resAll.body.data.mechanics[0].yearsExperience, 5);
+    assert.equal(resAll.body.data.mechanics[0].experienceLabel, "5+ years");
+    assert.equal(resAll.body.data.mechanics[0].emergencyAvailable, false);
+    assert.equal(resAll.body.data.mechanics[0].isVerified, false);
+    assert.equal(resAll.body.data.mechanics[0].rating, 4.5);
+
+    // 2. Top Rated filter -> highest rating first (GreenCare Auto 4.8 -> Metro Motors 4.5)
+    const resTopRated = await request(app)
+      .get("/api/user/mechanics/nearby?rangeId=1-10&filter=top_rated")
+      .set("Authorization", `Bearer ${token}`);
+    assert.equal(resTopRated.status, 200);
+    assert.equal(resTopRated.body.data.activeFilter, "top_rated");
+    assert.equal(resTopRated.body.data.mechanics[0].businessName, "GreenCare Auto");
+    assert.equal(resTopRated.body.data.mechanics[0].isVerified, true);
+    assert.equal(resTopRated.body.data.mechanics[0].serviceCharge, 500);
+    assert.equal(resTopRated.body.data.mechanics[0].yearsExperience, 10);
+    assert.equal(resTopRated.body.data.mechanics[0].experienceLabel, "10+ years");
+    assert.equal(resTopRated.body.data.mechanics[0].emergencyAvailable, true);
+    assert.deepEqual(resTopRated.body.data.mechanics[0].specialties, [
+      "EV Specialist",
+      "General Service",
+    ]);
+    assert.equal(
+      resTopRated.body.data.mechanics[0].photo,
+      "/api/vendor/onboarding/mechanic/files/greencare.jpg"
+    );
+
+    // 3. Emergency filter -> only emergencyAvailable=true mechanics
+    const resEmergency = await request(app)
+      .get("/api/user/mechanics/nearby?rangeId=1-10&filter=emergency")
+      .set("Authorization", `Bearer ${token}`);
+    assert.equal(resEmergency.status, 200);
+    assert.equal(resEmergency.body.data.activeFilter, "emergency");
+    assert.equal(resEmergency.body.data.totalMechanics, 1);
+    assert.equal(resEmergency.body.data.mechanics[0].businessName, "GreenCare Auto");
+
+    // 4. Invalid filter rejected -> 400
+    const badFilter = await request(app)
+      .get("/api/user/mechanics/nearby?rangeId=1-10&filter=unknown")
+      .set("Authorization", `Bearer ${token}`);
+    assert.equal(badFilter.status, 400);
+  } finally {
+    User.findById = originalUserFindById;
+    Vendor.find = originalVendorFind;
+  }
+});

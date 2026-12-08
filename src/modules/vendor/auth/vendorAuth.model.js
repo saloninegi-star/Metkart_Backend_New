@@ -125,6 +125,12 @@ const mechanicDetailsSchema = new mongoose.Schema(
     supportedVehicles: { type: [String], default: [] },
     serviceCategories: { type: [String], default: [] },
     yearsExperience: { type: Number, default: null },
+    serviceCharge: { type: Number, default: null },
+    emergencyAvailable: { type: Boolean, default: false },
+    rating: {
+      average: { type: Number, default: 0 },
+      count: { type: Number, default: 0 },
+    },
     timing: {
       openTime: { type: String, trim: true, default: null },
       closeTime: { type: String, trim: true, default: null },

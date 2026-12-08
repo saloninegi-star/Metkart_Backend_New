@@ -378,3 +378,63 @@ test("unified single registration endpoint POST /submit handles any role via rol
     ProductCategory.findById = originalProductCategoryFindById;
   }
 });
+
+test("mechanic onboarding saves serviceCharge, yearsExperience, and emergencyAvailable from multipart form-data and validates serviceCharge", async () => {
+  const originalFindById = Vendor.findById;
+  const vendor = mockVendor();
+  Vendor.findById = async () => vendor;
+
+  try {
+    const token = jwt.sign(
+      { id: vendor._id, email: vendor.email, role: "vendor" },
+      JWT_SECRET,
+      { expiresIn: "1h" }
+    );
+    const app = createApp({ jwtSecret: JWT_SECRET, corsOrigin: "*" });
+
+    const badChargeRes = await request(app)
+      .put("/api/vendor/onboarding/mechanic")
+      .set("Authorization", `Bearer ${token}`)
+      .field("garageName", "GreenCare Auto")
+      .field("serviceCharge", "-50");
+    assert.equal(badChargeRes.status, 400);
+
+    const response = await request(app)
+      .post("/api/vendor/onboarding/mechanic/submit")
+      .set("Authorization", `Bearer ${token}`)
+      .field("vendorId", vendor._id)
+      .field("businessTypeId", "507f1f77bcf86cd799439012")
+      .field("shopTypeId", "507f1f77bcf86cd799439013")
+      .field("categoryId", "507f1f77bcf86cd799439014")
+      .field("garageName", "GreenCare Auto")
+      .field("ownerFullName", "Vikram Singh")
+      .field("email", "vikram@example.com")
+      .field("mobileNumber", "+91 9876543210")
+      .field("area", "Sector 18")
+      .field("city", "Noida")
+      .field("servicesOffered", JSON.stringify(["EV Specialist", "General Service"]))
+      .field("yearsExperience", "10")
+      .field("serviceCharge", "500")
+      .field("emergencyAvailable", "true")
+      .field("panNumber", "ABCDE1234F")
+      .field("panFullName", "Vikram Singh")
+      .field("gstRegistered", "false")
+      .field("licenseRegistered", "false")
+      .field("bankAccountNumber", "123456781234")
+      .field("bankAccountNumberConfirm", "123456781234")
+      .field("ifscCode", "HDFC0001234")
+      .field("accountType", "Savings A/C")
+      .attach("panCard", Buffer.from("fake pan"), "pan.png")
+      .attach("aadhaarCard", Buffer.from("fake aadhaar"), "aadhaar.png")
+      .attach("workshopFront", Buffer.from("fake workshop"), "workshop.jpg");
+
+    assert.equal(response.status, 200);
+    assert.equal(vendor.mechanicDetails.yearsExperience, 10);
+    assert.equal(vendor.mechanicDetails.serviceCharge, 500);
+    assert.equal(vendor.mechanicDetails.emergencyAvailable, true);
+    assert.equal(vendor.onboardingData.serviceCharge, 500);
+    assert.equal(vendor.onboardingData.emergencyAvailable, true);
+  } finally {
+    Vendor.findById = originalFindById;
+  }
+});

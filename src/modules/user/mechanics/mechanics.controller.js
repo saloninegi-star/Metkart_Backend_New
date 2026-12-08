@@ -3,7 +3,7 @@ const { findNearbyMechanics } = require("./mechanics.service");
 
 /**
  * @desc    Fetch registered mechanic vendors within the user's selected nearby distance range
- * @route   GET /api/v1/mechanics/nearby
+ * @route   GET /api/user/mechanics/nearby
  */
 const getNearbyMechanics = asyncHandler(async (req, res) => {
   const rangeInput =
@@ -12,6 +12,9 @@ const getNearbyMechanics = asyncHandler(async (req, res) => {
   const data = await findNearbyMechanics({
     user: req.user,
     rangeId: rangeInput,
+    filter: req.query?.filter,
+    sortBy: req.query?.sortBy,
+    emergency: req.query?.emergency,
   });
 
   return res.status(200).json({

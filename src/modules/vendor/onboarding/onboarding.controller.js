@@ -390,6 +390,8 @@ async function saveOnboarding(req, res, next, submit) {
         supportedVehicles: validated.value.supportedVehicles || prevMech.supportedVehicles || [],
         serviceCategories: validated.value.serviceCategories || validated.value.servicesOffered || prevMech.serviceCategories || [],
         yearsExperience: validated.value.yearsExperience !== undefined ? validated.value.yearsExperience : prevMech.yearsExperience,
+        serviceCharge: validated.value.serviceCharge !== undefined ? validated.value.serviceCharge : (prevMech.serviceCharge ?? null),
+        emergencyAvailable: validated.value.emergencyAvailable !== undefined ? validated.value.emergencyAvailable : (prevMech.emergencyAvailable ?? false),
         timing: mechTiming,
         deviceType: validated.value.deviceType || prevMech.deviceType || "MetKart Mechanic Partner App",
         licenseDetails: {

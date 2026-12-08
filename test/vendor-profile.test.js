@@ -187,3 +187,104 @@ test("delete profile soft-deletes and invalidates the vendor account", async () 
   assert.equal(vendor.otpExpiresAt, null);
   assert.equal(res.body.data.vendorId, vendor._id);
 });
+
+test("mechanic partial profile update updates serviceCharge and syncs mechanicDetails without resetting yearsExperience", async () => {
+  const vendor = {
+    _id: "507f1f77bcf86cd799439011",
+    email: "mech@example.com",
+    isEmailVerified: true,
+    isProfileComplete: true,
+    onboardingType: "mechanic",
+    onboardingStatus: "approved",
+    status: "active",
+    onboardingData: {
+      garageName: "GreenCare Auto",
+      yearsExperience: 10,
+      serviceCharge: 400,
+      emergencyAvailable: true,
+    },
+    mechanicDetails: {
+      garageName: "GreenCare Auto",
+      mechanicName: "GreenCare Auto",
+      yearsExperience: 10,
+      serviceCharge: 400,
+      emergencyAvailable: true,
+    },
+    onboardingFiles: [],
+    async save() {},
+  };
+  const res = responseRecorder();
+
+  await updateProfile(
+    {
+      vendor,
+      body: { serviceCharge: 550 },
+    },
+    res,
+    (error) => {
+      throw error;
+    }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(vendor.onboardingData.serviceCharge, 550);
+  assert.equal(vendor.onboardingData.yearsExperience, 10);
+  assert.equal(vendor.onboardingData.emergencyAvailable, true);
+  assert.equal(vendor.mechanicDetails.serviceCharge, 550);
+  assert.equal(vendor.mechanicDetails.yearsExperience, 10);
+  assert.equal(vendor.mechanicDetails.emergencyAvailable, true);
+});
+
+test("PATCH /api/vendor/profile accepts serviceCharge, emergencyAvailable, yearsExperience, and servicesOffered via HTTP route", async () => {
+  const originalFindById = Vendor.findById;
+  const secret = process.env.JWT_SECRET || "your_metkart_jwt_secret_key";
+  const vendor = {
+    _id: "507f1f77bcf86cd799439011",
+    email: "mech@example.com",
+    isEmailVerified: true,
+    isProfileComplete: true,
+    roleType: "mechanic",
+    onboardingType: "mechanic",
+    onboardingStatus: "approved",
+    status: "active",
+    onboardingData: {},
+    mechanicDetails: {},
+    onboardingFiles: [],
+    async save() {
+      return this;
+    },
+  };
+  Vendor.findById = async () => vendor;
+
+  try {
+    const token = jwt.sign(
+      { id: vendor._id, email: vendor.email, role: "vendor" },
+      secret
+    );
+    const app = createApp({ jwtSecret: secret, corsOrigin: "*" });
+
+    const response = await request(app)
+      .patch("/api/vendor/profile")
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        serviceCharge: 500,
+        yearsExperience: 10,
+        emergencyAvailable: true,
+        servicesOffered: ["EV Specialist", "General Service"],
+      });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.body.success, true);
+    assert.equal(response.body.data.form.serviceCharge, 500);
+    assert.equal(response.body.data.form.yearsExperience, 10);
+    assert.equal(response.body.data.form.emergencyAvailable, true);
+    assert.deepEqual(response.body.data.form.servicesOffered, [
+      "EV Specialist",
+      "General Service",
+    ]);
+    assert.equal(vendor.mechanicDetails.serviceCharge, 500);
+    assert.equal(vendor.mechanicDetails.emergencyAvailable, true);
+  } finally {
+    Vendor.findById = originalFindById;
+  }
+});
