@@ -30,11 +30,15 @@ const RETURN_POPULATE = [
   {
     path: "orderId",
     select: "status productIds collectibleAmount paymentMode deliveryStatus createdAt",
+    populate: {
+      path: "productIds",
+      select: "title category description weightVolume price images vendorId inStock",
+    },
   },
   {
     path: "vendorId",
     select:
-      "ownerFullName fullName roleType onboardingType restaurantDetails shopkeeperDetails mechanicDetails scrapVendorDetails onboardingData",
+      "email ownerFullName fullName roleType onboardingType restaurantDetails shopkeeperDetails mechanicDetails scrapVendorDetails onboardingData",
   },
 ];
 
@@ -114,19 +118,58 @@ async function cleanupStoredImages(storedImages) {
   }
 }
 
+function formatOrderProducts(rawProductIds) {
+  const products = [];
+  for (const item of rawProductIds || []) {
+    if (!item || typeof item !== "object" || item.title === undefined) {
+      continue;
+    }
+    const prodId = String(item._id);
+    products.push({
+      _id: prodId,
+      id: prodId,
+      title: item.title,
+      category: item.category || null,
+      description: item.description || null,
+      weightVolume: item.weightVolume || null,
+      price: item.price ?? null,
+      inStock: typeof item.inStock === "boolean" ? item.inStock : true,
+      vendorId: item.vendorId ? String(item.vendorId?._id || item.vendorId) : null,
+      images: (item.images || []).map((img, index) => ({
+        filename: img.filename || null,
+        mimeType: img.mimeType || null,
+        size: img.size ?? null,
+        isCover: index === 0,
+        url:
+          img.url ||
+          (img.filename
+            ? `/api/vendor/products/${prodId}/images/${encodeURIComponent(img.filename)}`
+            : null),
+      })),
+    });
+  }
+  return products;
+}
+
 function formatReturnRequest(returnDoc) {
   const doc =
     typeof returnDoc?.toObject === "function" ? returnDoc.toObject() : { ...returnDoc };
 
   const rawOrder = doc.orderId;
   const orderIdValue = String(rawOrder?._id || rawOrder || "");
+  const rawOrderProducts = rawOrder?.productIds || [];
+  const populatedProducts = formatOrderProducts(rawOrderProducts);
+
   const orderDetails =
-    rawOrder && typeof rawOrder === "object" && rawOrder.status !== undefined
+    rawOrder &&
+    typeof rawOrder === "object" &&
+    (rawOrder.status !== undefined || rawOrder.orderStatus !== undefined)
       ? {
           _id: orderIdValue,
           orderReference: buildOrderReference(orderIdValue),
-          status: rawOrder.status,
-          productIds: rawOrder.productIds || [],
+          orderStatus: rawOrder.status || rawOrder.orderStatus,
+          productIds: rawOrderProducts.map((p) => String(p?._id || p)),
+          products: populatedProducts,
           collectibleAmount: rawOrder.collectibleAmount ?? 0,
           paymentMode: rawOrder.paymentMode || null,
           deliveryStatus: rawOrder.deliveryStatus || null,
@@ -147,13 +190,16 @@ function formatReturnRequest(returnDoc) {
 
   const rawVendor = doc.vendorId;
   const vendorIdValue = rawVendor ? String(rawVendor?._id || rawVendor) : null;
-  const vendorDetails =
-    rawVendor && typeof rawVendor === "object" && resolveVendorDisplayName(rawVendor)
-      ? {
-          _id: vendorIdValue,
-          name: resolveVendorDisplayName(rawVendor),
-        }
+  const vendorName =
+    rawVendor && typeof rawVendor === "object"
+      ? resolveVendorDisplayName(rawVendor) || rawVendor.email || null
       : null;
+  const vendorDetails = vendorName
+    ? {
+        _id: vendorIdValue,
+        name: vendorName,
+      }
+    : null;
 
   const images = (doc.images || []).map((img) => ({
     url: img.url,
@@ -165,7 +211,6 @@ function formatReturnRequest(returnDoc) {
     id: String(doc._id),
     _id: String(doc._id),
     orderId: orderIdValue,
-    orderid: orderIdValue,
     orderReference: buildOrderReference(orderIdValue),
     userId: userIdValue,
     vendorId: vendorIdValue,
@@ -384,6 +429,153 @@ const getUserReturnById = asyncHandler(async (req, res) => {
 });
 
 /**
+ * @desc    Update return request reason/image while still in 'requested' status
+ * @route   PUT /api/user/returns/:returnId
+ * @route   PATCH /api/user/returns/:returnId
+ */
+const updateUserReturn = asyncHandler(async (req, res) => {
+  ensureActiveUser(req.user);
+
+  const { returnId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(returnId)) {
+    throw new ApiError(400, "A valid returnId is required");
+  }
+
+  const returnDoc = await UserReturn.findOne({
+    _id: returnId,
+    userId: req.user._id,
+  });
+  if (!returnDoc) {
+    throw new ApiError(404, "Return request not found");
+  }
+  if (returnDoc.status !== "requested") {
+    throw new ApiError(409, "Processed return requests cannot be modified");
+  }
+
+  const body = req.body || {};
+  const hasReason = body.reason !== undefined || body.returnReason !== undefined;
+  const uploadedFiles = collectUploadedFiles(req);
+  const removeImage =
+    body.removeImage === true ||
+    (typeof body.removeImage === "string" &&
+      ["true", "1", "yes"].includes(body.removeImage.trim().toLowerCase()));
+  const hasImageUrlField =
+    uploadedFiles.length === 0 &&
+    body.image !== undefined &&
+    body.image !== null &&
+    String(body.image).trim() !== "";
+
+  if (!hasReason && uploadedFiles.length === 0 && !hasImageUrlField && !removeImage) {
+    throw new ApiError(
+      400,
+      "Provide at least one field to update (reason, image, or removeImage)"
+    );
+  }
+
+  if (hasReason) {
+    const rawReason = body.reason ?? body.returnReason;
+    if (typeof rawReason !== "string" || !rawReason.trim()) {
+      throw new ApiError(400, "Return reason must be a non-empty string");
+    }
+    const reason = rawReason.trim();
+    if (reason.length > 1000) {
+      throw new ApiError(400, "Return reason must be 1000 characters or fewer");
+    }
+    returnDoc.reason = reason;
+  }
+
+  if (hasImageUrlField) {
+    if (typeof body.image !== "string") {
+      throw new ApiError(400, "image must be a file upload or valid URL string");
+    }
+    if (body.image.trim().length > 500) {
+      throw new ApiError(400, "image URL must be 500 characters or fewer");
+    }
+  }
+
+  const previousImages = [...(returnDoc.images || [])];
+  let newStoredImages = null;
+
+  if (uploadedFiles.length > 0) {
+    newStoredImages = await storeReturnImages(uploadedFiles, String(returnDoc._id));
+    returnDoc.images = newStoredImages;
+    returnDoc.image = newStoredImages[0]?.url || null;
+  } else if (removeImage) {
+    returnDoc.images = [];
+    returnDoc.image = null;
+  } else if (hasImageUrlField) {
+    const cleanUrl = body.image.trim();
+    returnDoc.images = [{ url: cleanUrl, publicId: null, filename: null, path: null }];
+    returnDoc.image = cleanUrl;
+  }
+
+  try {
+    await returnDoc.save();
+  } catch (error) {
+    if (newStoredImages) {
+      await cleanupStoredImages(newStoredImages);
+    }
+    throw error;
+  }
+
+  if (newStoredImages || removeImage || hasImageUrlField) {
+    await cleanupStoredImages(previousImages);
+  }
+
+  if (typeof returnDoc?.populate === "function") {
+    await returnDoc.populate(RETURN_POPULATE);
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: "Return request updated successfully",
+    data: formatReturnRequest(returnDoc),
+  });
+});
+
+/**
+ * @desc    Delete/cancel a user return request while still in 'requested' status
+ * @route   DELETE /api/user/returns/:returnId
+ */
+const deleteUserReturn = asyncHandler(async (req, res) => {
+  ensureActiveUser(req.user);
+
+  const { returnId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(returnId)) {
+    throw new ApiError(400, "A valid returnId is required");
+  }
+
+  const returnDoc = await UserReturn.findOne({
+    _id: returnId,
+    userId: req.user._id,
+  });
+  if (!returnDoc) {
+    throw new ApiError(404, "Return request not found");
+  }
+  if (returnDoc.status !== "requested") {
+    throw new ApiError(409, "Processed return requests cannot be deleted");
+  }
+
+  const storedImages = [...(returnDoc.images || [])];
+  if (typeof returnDoc.deleteOne === "function") {
+    await returnDoc.deleteOne();
+  } else {
+    await UserReturn.findOneAndDelete({
+      _id: returnId,
+      userId: req.user._id,
+    });
+  }
+
+  await cleanupStoredImages(storedImages);
+
+  return res.status(200).json({
+    success: true,
+    message: "Return request deleted successfully",
+    data: { id: String(returnDoc._id) },
+  });
+});
+
+/**
  * @desc    Serve locally stored return image (fallback when Cloudinary is unconfigured)
  * @route   GET /api/user/returns/:returnId/images/:filename
  */
@@ -516,6 +708,8 @@ module.exports = {
   createReturnRequest,
   getUserReturns,
   getUserReturnById,
+  updateUserReturn,
+  deleteUserReturn,
   getReturnImage,
   getVendorReturns,
   updateVendorReturnStatus,

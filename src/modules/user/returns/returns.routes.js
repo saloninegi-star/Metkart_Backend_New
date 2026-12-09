@@ -6,6 +6,8 @@ const {
   createReturnRequest,
   getUserReturns,
   getUserReturnById,
+  updateUserReturn,
+  deleteUserReturn,
   getReturnImage,
   getVendorReturns,
   updateVendorReturnStatus,
@@ -19,6 +21,9 @@ function createUserReturnRoutes(config = {}) {
   router.post("/", requireUser, uploadReturnImages, createReturnRequest);
   router.get("/", requireUser, getUserReturns);
   router.get("/:returnId", requireUser, getUserReturnById);
+  router.put("/:returnId", requireUser, uploadReturnImages, updateUserReturn);
+  router.patch("/:returnId", requireUser, uploadReturnImages, updateUserReturn);
+  router.delete("/:returnId", requireUser, deleteUserReturn);
 
   return router;
 }

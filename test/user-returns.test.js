@@ -32,6 +32,14 @@ test("return routes enforce user and vendor bearer authentication and roles", as
   // Missing tokens -> 401
   assert.equal((await request(app).post("/api/user/returns").send({})).status, 401);
   assert.equal((await request(app).get("/api/user/returns")).status, 401);
+  assert.equal(
+    (await request(app).patch("/api/user/returns/507f1f77bcf86cd799439099").send({})).status,
+    401
+  );
+  assert.equal(
+    (await request(app).delete("/api/user/returns/507f1f77bcf86cd799439099")).status,
+    401
+  );
   assert.equal((await request(app).get("/api/vendor/returns")).status, 401);
   assert.equal(
     (
@@ -273,7 +281,24 @@ test("User and Vendor can GET return requests and Vendor can update return statu
   const savedReturn = {
     _id: returnId,
     userId: { _id: userId, fullName: "Aman", email: "aman@example.com" },
-    orderId: { _id: orderId, status: "accepted", productIds: [], createdAt: new Date() },
+    orderId: {
+      _id: orderId,
+      status: "accepted",
+      productIds: [
+        {
+          _id: "507f1f77bcf86cd799439041",
+          title: "Organic Honey",
+          category: "Grocery",
+          description: "Raw honey",
+          weightVolume: "500g",
+          price: 450,
+          inStock: true,
+          vendorId,
+          images: [{ filename: "honey.jpg", mimeType: "image/jpeg", size: 100 }],
+        },
+      ],
+      createdAt: new Date(),
+    },
     vendorId: { _id: vendorId, ownerFullName: "Vendor Owner" },
     vendorIds: [vendorId],
     reason: "Item defective",
@@ -319,7 +344,7 @@ test("User and Vendor can GET return requests and Vendor can update return statu
     const userToken = makeToken(userId, "user");
     const vendorToken = makeToken(vendorId, "vendor");
 
-    // 1. User GET /api/user/returns
+    // 1. User GET /api/user/returns (populated order.products + single top-level status)
     const userList = await request(app)
       .get("/api/user/returns")
       .set("Authorization", `Bearer ${userToken}`);
@@ -327,6 +352,12 @@ test("User and Vendor can GET return requests and Vendor can update return statu
     assert.equal(userList.body.count, 1);
     assert.equal(userList.body.data[0].reason, "Item defective");
     assert.equal(userList.body.data[0].image, "https://cdn.example.com/return.jpg");
+    assert.equal(userList.body.data[0].status, "requested");
+    assert.equal(userList.body.data[0].order.orderStatus, "accepted");
+    assert.equal(Object.hasOwn(userList.body.data[0].order, "status"), false);
+    assert.equal(userList.body.data[0].order.products.length, 1);
+    assert.equal(userList.body.data[0].order.products[0].title, "Organic Honey");
+    assert.equal(userList.body.data[0].order.products[0].price, 450);
 
     // 2. User GET single return
     const single = await request(app)
@@ -334,6 +365,7 @@ test("User and Vendor can GET return requests and Vendor can update return statu
       .set("Authorization", `Bearer ${userToken}`);
     assert.equal(single.status, 200);
     assert.equal(single.body.data.id, returnId);
+    assert.equal(single.body.data.order.products[0].title, "Organic Honey");
 
     // 3. Invalid status query rejected -> 400
     const badFilter = await request(app)
@@ -349,7 +381,16 @@ test("User and Vendor can GET return requests and Vendor can update return statu
     assert.equal(vendorList.body.count, 1);
     assert.equal(vendorList.body.data[0].orderId, orderId);
 
-    // 5. Vendor updates return status -> 200
+    // 5. User PATCH /api/user/returns/:returnId updates reason & image while status is 'requested'
+    const updateRes = await request(app)
+      .patch(`/api/user/returns/${returnId}`)
+      .set("Authorization", `Bearer ${userToken}`)
+      .send({ reason: "Wrong color delivered", removeImage: true });
+    assert.equal(updateRes.status, 200);
+    assert.equal(updateRes.body.data.reason, "Wrong color delivered");
+    assert.equal(updateRes.body.data.image, null);
+
+    // 6. Vendor updates return status -> 200
     const approveRes = await request(app)
       .patch(`/api/vendor/returns/${returnId}/status`)
       .set("Authorization", `Bearer ${vendorToken}`)
@@ -359,7 +400,32 @@ test("User and Vendor can GET return requests and Vendor can update return statu
     assert.equal(approveRes.body.data.vendorNote, "Pickup scheduled tomorrow");
     assert.ok(approveRes.body.data.processedAt);
 
-    // 6. Invalid vendor status update -> 400
+    // 7. User cannot update or delete after vendor processed -> 409
+    const lateUpdate = await request(app)
+      .put(`/api/user/returns/${returnId}`)
+      .set("Authorization", `Bearer ${userToken}`)
+      .send({ reason: "Late edit" });
+    assert.equal(lateUpdate.status, 409);
+
+    const lateDelete = await request(app)
+      .delete(`/api/user/returns/${returnId}`)
+      .set("Authorization", `Bearer ${userToken}`);
+    assert.equal(lateDelete.status, 409);
+
+    // 8. User DELETE /api/user/returns/:returnId succeeds when status is 'requested'
+    savedReturn.status = "requested";
+    let deletedCalled = false;
+    savedReturn.deleteOne = async () => {
+      deletedCalled = true;
+    };
+    const deleteRes = await request(app)
+      .delete(`/api/user/returns/${returnId}`)
+      .set("Authorization", `Bearer ${userToken}`);
+    assert.equal(deleteRes.status, 200);
+    assert.equal(deletedCalled, true);
+    assert.equal(deleteRes.body.data.id, returnId);
+
+    // 9. Invalid vendor status update -> 400
     const badStatus = await request(app)
       .patch(`/api/vendor/returns/${returnId}/status`)
       .set("Authorization", `Bearer ${vendorToken}`)
