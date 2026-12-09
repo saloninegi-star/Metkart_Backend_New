@@ -41,6 +41,7 @@ const vendorProfileRoutes = require("./modules/vendor/profile/profile.routes");
 const userAuthRoutes = require("./modules/user/auth/userAuth.router");
 const createOrderRoutes = require("./modules/user/orders/orders.routes");
 const createComplaintRoutes = require("./modules/user/complaints/complaints.routes");
+const createReturnRoutes = require("./modules/user/returns/returns.routes");
 const createDiningRoutes = require("./modules/user/food/dinning/dining.routes");
 const createMenuRoutes = require("./modules/user/food/menu/menu.routes");
 const createFoodRatingRoutes = require("./modules/user/food/rating/rating.routes");
@@ -187,6 +188,7 @@ function createApp(config) {
   app.use("/api/vendor/menu", createMenuRoutes(config));
   app.use("/api/vendor/orders", createOrderRoutes.createVendorOrderRoutes(config));
   app.use("/api/vendor/complaints", createComplaintRoutes.createVendorComplaintRoutes(config));
+  app.use("/api/vendor/returns", createReturnRoutes.createVendorReturnRoutes(config));
 
   // ==========================================  
   // User Authentication Routes Mounted Here
@@ -194,6 +196,7 @@ function createApp(config) {
   app.use("/api/user/auth", userAuthRoutes);
   app.use("/api/user/orders", createOrderRoutes(config));
   app.use("/api/user/complaints", createComplaintRoutes(config));
+  app.use("/api/user/returns", createReturnRoutes(config));
   app.use("/api/user/grocery/cart", createGroceryCartRoutes(config));
   app.use("/api/user/food/dining", createDiningRoutes(config));
   app.use("/api/user/food/dinning", createDiningRoutes(config));
