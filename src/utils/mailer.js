@@ -6,10 +6,10 @@ const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
 function createSmtpTransporter() {
   const port = Number(process.env.SMTP_PORT) || 465;
   return nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port,
+    host: process.env.SMTP_HOST,  
+    port,     
     secure: port === 465,
-    connectionTimeout: Number(process.env.SMTP_CONNECTION_TIMEOUT_MS) || 5000,
+    connectionTimeout: Number(process.env.          SMTP_CONNECTION_TIMEOUT_MS) || 5000,
     greetingTimeout: Number(process.env.SMTP_GREETING_TIMEOUT_MS) || 5000,
     socketTimeout: Number(process.env.SMTP_SOCKET_TIMEOUT_MS) || 10000,
     auth: {
