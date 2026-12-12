@@ -1,4 +1,5 @@
 const RiderEarning = require("../../RiderEarning/RiderEarning");
+const Setting = require("../../RiderEarning/Setting");
 const { RiderUser } = require("../models");
 const UserOrder = require("../../user/orders/order.model");
 const AppError = require("../lib/AppError");
@@ -25,7 +26,7 @@ async function createRiderEarning(req, res, next) {
       rider: riderId,
       order: orderId,
       distanceKm,
-      amount,
+      amount,  
     });
 
     return res.status(201).json({
@@ -37,6 +38,32 @@ async function createRiderEarning(req, res, next) {
   }
 }
 
+async function updateRiderEarningSettings(req, res, next) {
+  try {
+    const updatedSettings = await Setting.findOneAndUpdate(
+      {},
+      { $set: req.body },
+      {
+        new: true,
+        upsert: true,
+        setDefaultsOnInsert: true,
+        runValidators: true,
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        baseFare: updatedSettings.baseFare,
+        perKmRate: updatedSettings.perKmRate,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   createRiderEarning,
+  updateRiderEarningSettings,
 };

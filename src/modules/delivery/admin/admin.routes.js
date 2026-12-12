@@ -32,6 +32,16 @@ const createRiderEarningSchema = z
   })
   .strict();
 
+const updateRiderEarningSettingsSchema = z
+  .object({
+    baseFare: z.number().finite().min(0).optional(),
+    perKmRate: z.number().finite().min(0).optional(),
+  })
+  .strict()
+  .refine((settings) => Object.keys(settings).length > 0, {
+    message: "At least one earning setting must be provided",
+  });
+
 router.get("/riders", adminAuth, validate({ query: listRidersQuerySchema }), adminController.getRiders);
 
 router.get(
@@ -46,6 +56,13 @@ router.patch(
   adminAuth,
   validate({ params: riderIdParamSchema, body: adminReviewSchema }),
   adminController.postRiderReview
+);
+
+router.patch(
+  "/earnings/settings",
+  adminAuth,
+  validate({ body: updateRiderEarningSettingsSchema }),
+  earningController.updateRiderEarningSettings
 );
 
 router.post(
