@@ -9,6 +9,7 @@ const ShopType = require("../src/modules/admin/vendor/shopType/shopType.model");
 const {
   getAllOnboarding,
   setOnboardingStatus,
+  updateVendor,
 } = require("../src/modules/admin/vendor/onboarding/onboardingApproval.controller");
 
 test("admin onboarding endpoints require an admin token", async () => {
@@ -20,9 +21,15 @@ test("admin onboarding endpoints require an admin token", async () => {
   const listResponse = await request(
     createApp({ jwtSecret: "test-secret", corsOrigin: "*" })
   ).get("/api/admin/vendor/onboarding?type=restaurant");
+  const editResponse = await request(
+    createApp({ jwtSecret: "test-secret", corsOrigin: "*" })
+  )
+    .put("/api/admin/vendor/onboarding/507f1f77bcf86cd799439011")
+    .send({ form: { mobileNumber: "9876543210" } });
 
   assert.equal(response.status, 401);
   assert.equal(listResponse.status, 401);
+  assert.equal(editResponse.status, 401);
 });
 
 test("admin can approve, reject, or block an onboarding", async () => {
@@ -200,5 +207,208 @@ test("admin can get onboarding records filtered by type with counts", async () =
     Vendor.find = originalFind;
     ProductCategory.find = originalProductCategoryFind;
     ShopType.find = originalShopTypeFind;
+  }
+});
+
+test("admin can update editable vendor profile fields", async () => {
+  const originalFindById = Vendor.findById;
+  const originalFindOne = Vendor.findOne;
+  const vendorId = "507f1f77bcf86cd799439011";
+  const vendor = {
+    _id: vendorId,
+    roleType: "mechanic",
+    onboardingType: "mechanic",
+    email: "ramesh@example.com",
+    onboardingData: {
+      mechanicName: "Ramesh Auto Care",
+      location: { city: "Pune", area: "Old area" },
+    },
+    location: { city: "Pune", area: "Old area" },
+    onboardingStatus: "submitted",
+    status: "active",
+    async save() {},
+  };
+  Vendor.findById = async (id) => {
+    assert.equal(id, vendorId);
+    return vendor;
+  };
+  Vendor.findOne = async () => null;
+
+  const res = {
+    statusCode: null,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+
+  try {
+    await updateVendor(
+      {
+        params: { vendorId },
+        body: {
+          form: {
+            ownerFullName: "Asha Shah",
+            email: "asha@example.com",
+            location: { city: "Mumbai" },
+            mechanicName: "Asha Auto Care",
+            supportedVehicles: ["Cars", "Two-Wheelers"],
+            panNumber: "ABCDE1234F",
+            aadhaarAddress: "Sector 18, Noida",
+          },
+        },
+      },
+      res
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(vendor.onboardingData.ownerFullName, "Asha Shah");
+    assert.equal(vendor.onboardingData.email, "asha@example.com");
+    assert.equal(vendor.onboardingData.location.city, "Mumbai");
+    assert.equal(vendor.onboardingData.location.area, "Old area");
+    assert.equal(vendor.ownerFullName, "Asha Shah");
+    assert.equal(vendor.fullName, "Asha Shah");
+    assert.equal(vendor.location.city, "Mumbai");
+    assert.equal(vendor.email, "asha@example.com");
+    assert.equal(vendor.mechanicDetails.mechanicName, "Asha Auto Care");
+    assert.deepEqual(vendor.mechanicDetails.supportedVehicles, ["Cars", "Two-Wheelers"]);
+    assert.equal(vendor.panDetails.panNumber, "ABCDE1234F");
+    assert.equal(vendor.aadhaarDetails.businessAddress, "Sector 18, Noida");
+    assert.equal(vendor.onboardingStatus, "submitted");
+    assert.equal(vendor.status, "active");
+  } finally {
+    Vendor.findById = originalFindById;
+    Vendor.findOne = originalFindOne;
+  }
+});
+
+test("admin vendor edit rejects approval actions", async () => {
+  const originalFindById = Vendor.findById;
+  const vendorId = "507f1f77bcf86cd799439011";
+  let saved = false;
+  Vendor.findById = async () => ({
+    _id: vendorId,
+    roleType: "restaurant",
+    onboardingType: "restaurant",
+    onboardingData: {},
+    async save() {
+      saved = true;
+    },
+  });
+
+  const res = {
+    statusCode: null,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+
+  try {
+    await updateVendor(
+      {
+        params: { vendorId },
+        body: { form: { restaurantName: "Garden Bistro" }, action: "approve" },
+      },
+      res
+    );
+
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.message, "Unsupported fields: action");
+    assert.equal(saved, false);
+  } finally {
+    Vendor.findById = originalFindById;
+  }
+});
+
+test("admin vendor edit rejects an email already used by another vendor", async () => {
+  const originalFindById = Vendor.findById;
+  const originalFindOne = Vendor.findOne;
+  const vendorId = "507f1f77bcf86cd799439011";
+  Vendor.findById = async () => ({
+    _id: vendorId,
+    roleType: "mechanic",
+    onboardingType: "mechanic",
+    onboardingData: {},
+  });
+  Vendor.findOne = async () => ({ _id: "507f1f77bcf86cd799439012" });
+
+  const res = {
+    statusCode: null,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+
+  try {
+    await updateVendor(
+      {
+        params: { vendorId },
+        body: { form: { email: "used@example.com" } },
+      },
+      res
+    );
+
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.message, "Email is already in use");
+  } finally {
+    Vendor.findById = originalFindById;
+    Vendor.findOne = originalFindOne;
+  }
+});
+
+test("admin vendor edit rejects unsupported fields without saving", async () => {
+  const originalFindById = Vendor.findById;
+  const vendorId = "507f1f77bcf86cd799439011";
+  let saved = false;
+  Vendor.findById = async () => ({
+    _id: vendorId,
+    roleType: "restaurant",
+    onboardingType: "restaurant",
+    onboardingData: {},
+    async save() {
+      saved = true;
+    },
+  });
+
+  const res = {
+    statusCode: null,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+
+  try {
+    await updateVendor(
+      { params: { vendorId }, body: { form: { passwordHash: "unsafe" } } },
+      res
+    );
+
+    assert.equal(res.statusCode, 400);
+    assert.equal(saved, false);
+  } finally {
+    Vendor.findById = originalFindById;
   }
 });

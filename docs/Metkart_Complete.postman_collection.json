@@ -1788,6 +1788,52 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Edit vendor",
+          "request": {
+            "method": "PUT",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/vendor/onboarding/{{vendorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "vendor",
+                "onboarding",
+                "{{vendorId}}"
+              ]
+            },
+            "description": "Update allowed role-specific profile fields under form. Approval actions and protected system fields are rejected.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"form\": {\n    \"ownerFullName\": \"Updated Vendor Name\",\n    \"email\": \"updated.vendor@example.com\",\n    \"mobileNumber\": \"9876543210\",\n    \"mechanicName\": \"Updated Auto Care\",\n    \"supportedVehicles\": [\n      \"Two-Wheelers\",\n      \"Cars & SUVs\"\n    ],\n    \"location\": {\n      \"city\": \"Mumbai\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
         }
       ]
     },

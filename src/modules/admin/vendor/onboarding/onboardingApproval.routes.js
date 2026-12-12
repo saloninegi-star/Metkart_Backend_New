@@ -6,5 +6,6 @@ const router = express.Router();
 
 router.get("/", verifyAdmin, controller.getAllOnboarding);
 router.patch("/:vendorId/status", verifyAdmin, controller.setOnboardingStatus);
+router.put("/:vendorId", verifyAdmin, controller.updateVendor);
 
 module.exports = router;

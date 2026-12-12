@@ -1,6 +1,7 @@
 const express = require("express");
 const { z } = require("zod");
 const adminController = require("./admin.controller");
+const earningController = require("./earning.controller");
 const adminAuth = require("../middleware/adminAuth.middleware");
 const validate = require("../middleware/validate.middleware");
 const { adminReviewSchema } = require("../onboarding/onboarding.validation");
@@ -24,6 +25,13 @@ const riderIdParamSchema = z
   })
   .strict();
 
+const createRiderEarningSchema = z
+  .object({
+    orderId: z.string().regex(/^[0-9a-fA-F]{24}$/, "Must be a valid 24-character ObjectId"),
+    distanceKm: z.coerce.number().finite().min(0),
+  })
+  .strict();
+
 router.get("/riders", adminAuth, validate({ query: listRidersQuerySchema }), adminController.getRiders);
 
 router.get(
@@ -38,6 +46,13 @@ router.patch(
   adminAuth,
   validate({ params: riderIdParamSchema, body: adminReviewSchema }),
   adminController.postRiderReview
+);
+
+router.post(
+  "/riders/:riderId/earnings",
+  adminAuth,
+  validate({ params: riderIdParamSchema, body: createRiderEarningSchema }),
+  earningController.createRiderEarning
 );
 
 module.exports = router;
