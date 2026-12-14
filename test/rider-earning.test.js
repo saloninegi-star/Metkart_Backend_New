@@ -1,10 +1,17 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const request = require("supertest");
+const jwt = require("jsonwebtoken");
+const { createApp } = require("../src/app");
+const { deliveryEnv } = require("../src/modules/delivery/config/env");
 const RiderEarning = require("../src/modules/RiderEarning/RiderEarning");
 const Setting = require("../src/modules/RiderEarning/Setting");
 const UserOrder = require("../src/modules/user/orders/order.model");
 const { RiderUser } = require("../src/modules/delivery/models");
-const { createRiderEarning } = require("../src/modules/delivery/admin/earning.controller");
+const {
+  createRiderEarning,
+  updateRiderEarningSettings,
+} = require("../src/modules/delivery/admin/earning.controller");
 
 function createResponse() {
   return {
@@ -107,5 +114,96 @@ test("admin rider earning rejects an unknown rider", async () => {
     RiderUser.exists = originalRiderExists;
     UserOrder.exists = originalOrderExists;
     Setting.findOne = originalSettingFindOne;
+  }
+});
+
+test("admin updates rider payout settings for future earnings", async () => {
+  const originalFindOneAndUpdate = Setting.findOneAndUpdate;
+  const originalFindOne = Setting.findOne;
+  let updateQuery;
+  let updateDocument;
+  let updateOptions;
+
+  Setting.findOneAndUpdate = async (filter, update, options) => {
+    updateQuery = filter;
+    updateDocument = update;
+    updateOptions = options;
+    return { baseFare: 30, perKmRate: 8 };
+  };
+  Setting.findOne = async () => ({ baseFare: 30, perKmRate: 8 });
+
+  const res = createResponse();
+  let nextError;
+  try {
+    await updateRiderEarningSettings(
+      { body: { baseFare: 30, perKmRate: 8 } },
+      res,
+      (error) => {
+        nextError = error;
+      }
+    );
+
+    assert.equal(nextError, undefined);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(updateQuery, {});
+    assert.deepEqual(updateDocument, { $set: { baseFare: 30, perKmRate: 8 } });
+    assert.deepEqual(updateOptions, {
+      new: true,
+      upsert: true,
+      setDefaultsOnInsert: true,
+      runValidators: true,
+    });
+    assert.deepEqual(res.body, {
+      success: true,
+      data: { baseFare: 30, perKmRate: 8 },
+    });
+
+    const { calculateRiderPayout } = require("../src/modules/RiderEarning/utils/riderPayout");
+    assert.equal(await calculateRiderPayout(2), 46);
+  } finally {
+    Setting.findOneAndUpdate = originalFindOneAndUpdate;
+    Setting.findOne = originalFindOne;
+  }
+});
+
+test("admin payout settings API requires admin auth and updates provided rates", async () => {
+  const originalFindOneAndUpdate = Setting.findOneAndUpdate;
+  const updatedSettings = { baseFare: 30, perKmRate: 8 };
+  Setting.findOneAndUpdate = async () => updatedSettings;
+
+  const app = createApp({
+    jwtSecret: "test-secret-that-is-long-enough-for-this-test",
+    jwtExpiresIn: "7d",
+    corsOrigin: "*",
+  });
+  const adminToken = jwt.sign(
+    { id: "admin-test", role: "ADMIN" },
+    deliveryEnv.JWT_SECRET
+  );
+
+  try {
+    const unauthenticated = await request(app)
+      .patch("/api/v1/admin/earnings/settings")
+      .send({ baseFare: 30 });
+    assert.equal(unauthenticated.status, 401);
+
+    const invalid = await request(app)
+      .patch("/api/v1/admin/earnings/settings")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ perKmRate: -1 });
+    assert.equal(invalid.status, 422);
+
+    const response = await request(app)
+      .patch("/api/v1/admin/earnings/settings")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ baseFare: 30, perKmRate: 8 });
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, {
+      success: true,
+      data: updatedSettings,
+    });
+  } finally {
+    Setting.findOneAndUpdate = originalFindOneAndUpdate;
   }
 });
