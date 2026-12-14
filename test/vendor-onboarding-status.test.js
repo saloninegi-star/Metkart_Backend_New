@@ -124,8 +124,10 @@ test("admin can approve, reject, or block an onboarding", async () => {
 
 test("admin can get onboarding records filtered by type with counts", async () => {
   const originalFind = Vendor.find;
+  const originalBusinessTypeFind = BusinessType.find;
   const originalProductCategoryFind = ProductCategory.find;
   const originalShopTypeFind = ShopType.find;
+  const businessTypeId = "507f1f77bcf86cd799439014";
   const categoryId = "507f1f77bcf86cd799439012";
   const shopTypeId = "507f1f77bcf86cd799439013";
   const restaurant = {
@@ -136,7 +138,12 @@ test("admin can get onboarding records filtered by type with counts", async () =
     status: "active",
     isProfileComplete: true,
     onboardingReason: "Waiting for review",
-    onboardingData: { restaurantName: "Garden", categoryId, shopTypeId },
+    onboardingData: {
+      restaurantName: "Garden",
+      businessTypeId,
+      categoryId,
+      shopTypeId,
+    },
     onboardingFiles: [],
     toObject() {
       return this;
@@ -154,6 +161,15 @@ test("admin can get onboarding records filtered by type with counts", async () =
             return [restaurant];
           },
         };
+      },
+    };
+  };
+  BusinessType.find = (filter) => {
+    assert.deepEqual(filter, { _id: { $in: [businessTypeId] } });
+    return {
+      select: async (fields) => {
+        assert.equal(fields, "_id name");
+        return [{ _id: businessTypeId, name: "Food" }];
       },
     };
   };
@@ -190,7 +206,14 @@ test("admin can get onboarding records filtered by type with counts", async () =
   };
 
   try {
-    await getAllOnboarding({ query: { type: "restaurant" } }, res);
+    await getAllOnboarding(
+      {
+        query: { type: "restaurant" },
+        protocol: "http",
+        get: () => "localhost:3001",
+      },
+      res
+    );
 
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.count, 1);
@@ -199,12 +222,15 @@ test("admin can get onboarding records filtered by type with counts", async () =
     assert.equal(res.body.data[0].vendorId, restaurant._id);
     assert.equal(res.body.data[0].status, 0);
     assert.equal(res.body.data[0].reason, "Waiting for review");
+    assert.equal(res.body.data[0].form.businessTypeId, businessTypeId);
+    assert.equal(res.body.data[0].form.businessTypeName, "Food");
     assert.equal(res.body.data[0].form.shopTypeId, shopTypeId);
     assert.equal(res.body.data[0].form.shopTypeName, "Restaurant");
     assert.equal(res.body.data[0].form.categoryId, categoryId);
     assert.equal(res.body.data[0].form.productCategoryName, "Bistro");
   } finally {
     Vendor.find = originalFind;
+    BusinessType.find = originalBusinessTypeFind;
     ProductCategory.find = originalProductCategoryFind;
     ShopType.find = originalShopTypeFind;
   }
@@ -284,6 +310,88 @@ test("admin can update editable vendor profile fields", async () => {
   } finally {
     Vendor.findById = originalFindById;
     Vendor.findOne = originalFindOne;
+  }
+});
+
+test("admin can update onboarding type IDs and receives their names", async () => {
+  const originalFindById = Vendor.findById;
+  const originalBusinessTypeFindById = BusinessType.findById;
+  const originalShopTypeFindById = ShopType.findById;
+  const originalProductCategoryFindById = ProductCategory.findById;
+  const vendorId = "507f1f77bcf86cd799439011";
+  const businessTypeId = "507f1f77bcf86cd799439014";
+  const shopTypeId = "507f1f77bcf86cd799439013";
+  const categoryId = "507f1f77bcf86cd799439012";
+  const vendor = {
+    _id: vendorId,
+    roleType: "restaurant",
+    onboardingType: "restaurant",
+    onboardingData: { restaurantName: "Old restaurant", ownerFullName: "Existing owner" },
+    async save() {},
+  };
+  const selected = (value) => ({ select: async () => value });
+  Vendor.findById = async () => vendor;
+  BusinessType.findById = (id) => {
+    assert.equal(id, businessTypeId);
+    return selected({ _id: businessTypeId, name: "Food" });
+  };
+  ShopType.findById = (id) => {
+    assert.equal(id, shopTypeId);
+    return selected({
+      _id: shopTypeId,
+      name: "Restaurant",
+      businessType_id: businessTypeId,
+    });
+  };
+  ProductCategory.findById = (id) => {
+    assert.equal(id, categoryId);
+    return selected({
+      _id: categoryId,
+      productCategoryName: "Bistro",
+      shopTypeId,
+    });
+  };
+
+  const res = {
+    statusCode: null,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+
+  try {
+    await updateVendor(
+      {
+        params: { vendorId },
+        body: { form: { businessTypeId, shopTypeId, categoryId } },
+      },
+      res
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(vendor.onboardingData.businessTypeId, businessTypeId);
+    assert.equal(vendor.onboardingData.shopTypeId, shopTypeId);
+    assert.equal(vendor.onboardingData.categoryId, categoryId);
+    assert.equal(vendor.onboardingData.restaurantName, "Old restaurant");
+    assert.equal(vendor.onboardingData.ownerFullName, "Existing owner");
+    assert.equal(vendor.businessTypeId, businessTypeId);
+    assert.equal(vendor.shopTypeId, shopTypeId);
+    assert.equal(vendor.categoryId, categoryId);
+    assert.equal(vendor.productCategoryId, categoryId);
+    assert.equal(res.body.data.form.businessTypeName, "Food");
+    assert.equal(res.body.data.form.shopTypeName, "Restaurant");
+    assert.equal(res.body.data.form.productCategoryName, "Bistro");
+  } finally {
+    Vendor.findById = originalFindById;
+    BusinessType.findById = originalBusinessTypeFindById;
+    ShopType.findById = originalShopTypeFindById;
+    ProductCategory.findById = originalProductCategoryFindById;
   }
 });
 

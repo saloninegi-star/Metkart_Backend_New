@@ -7,6 +7,9 @@ const { validateOnboardingData } = require("../../../vendor/onboarding/onboardin
 
 const ONBOARDING_TYPES = ["shopkeeper", "restaurant", "mechanic", "scrapVendor"];
 const COMMON_EDITABLE_FIELDS = [
+  "businessTypeId",
+  "shopTypeId",
+  "categoryId",
   "ownerFullName",
   "email",
   "mobileNumber",
@@ -68,7 +71,16 @@ function normalizeOnboardingType(type) {
   if (normalized === "scrapvendor") return "scrapVendor";
   return ONBOARDING_TYPES.find((value) => value.toLowerCase() === normalized);
 }
-
+function withFileUrls(req, files = []) {
+  const baseUrl = `${req.protocol}://${req.get("host")}`;
+  return files.map((file) => {
+    const f = typeof file.toObject === "function" ? file.toObject() : file;
+    return {
+      ...f,
+      url: f.path ? `${baseUrl}/${String(f.path).replace(/\\/g, "/")}` : null,
+    };
+  });
+}
 exports.getAllOnboarding = async (req, res) => {
   try {
     const requestedType = req.query.type || req.query.businessType;
@@ -102,6 +114,14 @@ exports.getAllOnboarding = async (req, res) => {
           .map(String)
       ),
     ];
+    const businessTypeIds = [
+      ...new Set(
+        records
+          .map((record) => record.onboardingData?.businessTypeId)
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+          .map(String)
+      ),
+    ];
     const shopTypeIds = [
       ...new Set(
         records
@@ -110,7 +130,10 @@ exports.getAllOnboarding = async (req, res) => {
           .map(String)
       ),
     ];
-    const [categories, shopTypes] = await Promise.all([
+    const [businessTypes, categories, shopTypes] = await Promise.all([
+      businessTypeIds.length
+        ? BusinessType.find({ _id: { $in: businessTypeIds } }).select("_id name")
+        : [],
       categoryIds.length
         ? ProductCategory.find({ _id: { $in: categoryIds } }).select(
             "_id productCategoryName"
@@ -120,6 +143,9 @@ exports.getAllOnboarding = async (req, res) => {
         ? ShopType.find({ _id: { $in: shopTypeIds } }).select("_id name")
         : [],
     ]);
+    const businessTypesById = new Map(
+      businessTypes.map((businessType) => [String(businessType._id), businessType.name])
+    );
     const categoriesById = new Map(
       categories.map((category) => [String(category._id), category.productCategoryName])
     );
@@ -142,6 +168,7 @@ exports.getAllOnboarding = async (req, res) => {
       countsByType,
       data: records.map((record) => {
         const form = record.onboardingData || {};
+        const businessTypeId = String(form.businessTypeId || "");
         const categoryId = String(form.categoryId || "");
         const shopTypeId = String(form.shopTypeId || "");
         return {
@@ -156,6 +183,8 @@ exports.getAllOnboarding = async (req, res) => {
           email: record.email,
           form: {
             ...form,
+            businessTypeName:
+              businessTypesById.get(businessTypeId) ?? form.businessTypeName ?? null,
             shopTypeName:
               shopTypesById.get(shopTypeId) ?? form.shopTypeName ?? null,
             productCategoryName:
@@ -163,7 +192,7 @@ exports.getAllOnboarding = async (req, res) => {
               form.productCategoryName ??
               null,
           },
-          files: record.onboardingFiles,
+          files: withFileUrls(req, record.onboardingFiles),
           createdAt: record.createdAt,
           updatedAt: record.updatedAt,
         };
@@ -467,7 +496,73 @@ exports.updateVendor = async (req, res) => {
 
     if (profileUpdates) {
       applyProfileUpdates(vendor, vendorType, profileUpdates);
+      for (const field of ["businessTypeId", "shopTypeId", "categoryId"]) {
+        if (profileUpdates[field] !== undefined) {
+          vendor[field] = profileUpdates[field];
+        }
+      }
+      if (profileUpdates.categoryId !== undefined) {
+        vendor.productCategoryId = profileUpdates.categoryId;
+      }
     }
+
+    const form = vendor.onboardingData || {};
+    const businessTypeId = String(form.businessTypeId || vendor.businessTypeId || "");
+    const shopTypeId = String(form.shopTypeId || vendor.shopTypeId || "");
+    const categoryId = String(
+      form.categoryId || vendor.categoryId || vendor.productCategoryId || ""
+    );
+    const [businessType, shopType, category] = await Promise.all([
+      mongoose.Types.ObjectId.isValid(businessTypeId)
+        ? BusinessType.findById(businessTypeId).select("_id name")
+        : null,
+      mongoose.Types.ObjectId.isValid(shopTypeId)
+        ? ShopType.findById(shopTypeId).select("_id name businessType_id")
+        : null,
+      mongoose.Types.ObjectId.isValid(categoryId)
+        ? ProductCategory.findById(categoryId).select("_id productCategoryName shopTypeId")
+        : null,
+    ]);
+
+    if (businessTypeId && !businessType) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid businessTypeId",
+      });
+    }
+    if (shopTypeId && !shopType) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid shopTypeId",
+      });
+    }
+    if (categoryId && !category) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid categoryId",
+      });
+    }
+    if (
+      businessType &&
+      shopType &&
+      String(shopType.businessType_id) !== businessTypeId
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "shopTypeId does not belong to businessTypeId",
+      });
+    }
+    if (
+      shopType &&
+      category &&
+      String(category.shopTypeId) !== shopTypeId
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "categoryId does not belong to shopTypeId",
+      });
+    }
+
     await vendor.save();
 
     return res.status(200).json({
@@ -475,7 +570,13 @@ exports.updateVendor = async (req, res) => {
       message: "Vendor updated successfully",
       data: {
         vendorId: String(vendor._id),
-        form: vendor.onboardingData || {},
+        form: {
+          ...form,
+          businessTypeName: businessType?.name ?? form.businessTypeName ?? null,
+          shopTypeName: shopType?.name ?? form.shopTypeName ?? null,
+          productCategoryName:
+            category?.productCategoryName ?? form.productCategoryName ?? null,
+        },
         onboardingStatus: vendor.onboardingStatus,
         reason: vendor.onboardingReason ?? null,
         vendorStatus: vendor.status,

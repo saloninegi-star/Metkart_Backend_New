@@ -67,6 +67,7 @@ const { monitoringRoutes } = require("./modules/delivery/monitoring/monitoring.r
 
 function createApp(config) {
   const app = express();
+  app.set("trust proxy", 1);
   const requireAuth = authenticate(config.jwtSecret);
 
   app.disable("x-powered-by");
