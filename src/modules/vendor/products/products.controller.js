@@ -1,8 +1,9 @@
 const fs = require("fs");
 const path = require("path");
 const ApiError = require("../../../utils/ApiError");
+const uploadToCloudinary = require("../../../utils/uploadToCloudinary");
 const Product = require("./product.model");
-const { storageDirectory } = require("../../../middleware/vendorProductUpload.middleware");
+const storageDirectory = path.resolve(process.cwd(), "storage", "vendor-products");
 
 const editableFields = new Set([
   "title",
@@ -29,6 +30,7 @@ function parseBooleanFlag(rawValue, fieldName) {
 }
 
 function removeFile(filePath) {
+  if (typeof filePath !== "string" || !filePath) return;
   const resolvedPath = path.resolve(filePath);
   if (
     resolvedPath.startsWith(`${storageDirectory}${path.sep}`) &&
@@ -38,17 +40,49 @@ function removeFile(filePath) {
   }
 }
 
-function removeUploadedFiles(req) {
-  for (const file of req.files || []) removeFile(file.path);
+async function removeCloudinaryImages(images) {
+  const publicIds = images.map((image) => image.publicId).filter(Boolean);
+  await Promise.all(publicIds.map((publicId) => uploadToCloudinary.deleteFromCloudinary(publicId)));
 }
 
-function imageMetadata(files) {
-  return files.map((file) => ({
-    filename: path.basename(file.filename),
-    path: path.relative(process.cwd(), file.path).split(path.sep).join("/"),
-    mimeType: file.mimetype,
-    size: file.size,
-  }));
+async function cleanupUploadedImages(images, originalError) {
+  try {
+    await removeCloudinaryImages(images);
+    return originalError;
+  } catch (cleanupError) {
+    return new AggregateError(
+      [originalError, cleanupError],
+      "Product image operation failed and Cloudinary cleanup was unsuccessful"
+    );
+  }
+}
+
+async function imageMetadata(files) {
+  const images = [];
+  try {
+    for (const file of files) {
+      const uploaded = await uploadToCloudinary.upload(
+        file.buffer,
+        "metkart/vendor-products"
+      );
+      images.push({
+        filename: path.basename(file.originalname || uploaded.publicId),
+        url: uploaded.url,
+        publicId: uploaded.publicId,
+        mimeType: file.mimetype,
+        size: uploaded.bytes || file.size,
+      });
+    }
+    return images;
+  } catch (error) {
+    if (!images.length) throw error;
+    throw await cleanupUploadedImages(images, error);
+  }
+}
+
+async function removeProductImages(images) {
+  for (const image of images) removeFile(image.path);
+  await removeCloudinaryImages(images);
 }
 
 function publicProduct(product) {
@@ -69,10 +103,14 @@ function publicProduct(product) {
       mimeType: image.mimeType,
       size: image.size,
       isCover: index === 0,
-      url: `/api/vendor/products/${value._id}/images/${encodeURIComponent(image.filename)}`,
+      url:
+        image.url ||
+        `/api/vendor/products/${value._id}/images/${encodeURIComponent(image.filename)}`,
     })),
   };
 }
+
+exports.publicProduct = publicProduct;
 
 function parseProductData(body, partial) {
   const data = body || {};
@@ -171,24 +209,30 @@ exports.listProducts = async (req, res, next) => {
 };
 
 exports.createProduct = async (req, res, next) => {
+  let uploadedImages = [];
   try {
     const data = parseProductData(req.body, false);
-    const images = imageMetadata(req.files || []);
-    validatePublishedImages(data.status, images);
+    const files = req.files || [];
+    validatePublishedImages(data.status, files);
+    uploadedImages = await imageMetadata(files);
     const product = await Product.create({
       ...data,
       vendorId: req.vendor._id,
-      images,
+      images: uploadedImages,
     });
     return res.status(201).json({ success: true, data: publicProduct(product) });
   } catch (error) {
-    removeUploadedFiles(req);
-    return next(error);
+    return next(
+      uploadedImages.length
+        ? await cleanupUploadedImages(uploadedImages, error)
+        : error
+    );
   }
 };
 
 exports.updateProduct = async (req, res, next) => {
   let saved = false;
+  let uploadedImages = [];
   try {
     const product = await Product.findOne({
       _id: req.params.productId,
@@ -197,23 +241,28 @@ exports.updateProduct = async (req, res, next) => {
     if (!product) throw new ApiError(404, "Product not found");
 
     const data = parseProductData(req.body, true);
-    const uploadedImages = req.files?.length ? imageMetadata(req.files) : null;
-    const previousImages = uploadedImages ? [...(product.images || [])] : [];
-    const images = uploadedImages || product.images;
-    validatePublishedImages(data.status || product.status, images);
+    const files = req.files || [];
+    const hasUploadedImages = files.length > 0;
+    validatePublishedImages(
+      data.status || product.status,
+      hasUploadedImages ? files : product.images
+    );
+    if (hasUploadedImages) uploadedImages = await imageMetadata(files);
+    const previousImages = hasUploadedImages ? [...(product.images || [])] : [];
 
     Object.assign(product, data);
-    if (uploadedImages) product.images = uploadedImages;
+    if (hasUploadedImages) product.images = uploadedImages;
     await product.save();
     saved = true;
 
-    if (uploadedImages) {
-      for (const image of previousImages) removeFile(image.path);
-    }
+    if (hasUploadedImages) await removeProductImages(previousImages);
     return res.status(200).json({ success: true, data: publicProduct(product) });
   } catch (error) {
-    if (!saved) removeUploadedFiles(req);
-    return next(error);
+    return next(
+      !saved && uploadedImages.length
+        ? await cleanupUploadedImages(uploadedImages, error)
+        : error
+    );
   }
 };
 
@@ -269,7 +318,7 @@ exports.deleteProduct = async (req, res, next) => {
     });
     if (!product) throw new ApiError(404, "Product not found");
 
-    for (const image of product.images || []) removeFile(image.path);
+    await removeProductImages(product.images || []);
     return res.status(200).json({
       success: true,
       message: "Product deleted successfully",
@@ -290,6 +339,9 @@ exports.getProductImage = async (req, res, next) => {
     );
     if (!image) throw new ApiError(404, "Product image not found");
 
+    if (image.url) return res.redirect(image.url);
+
+    if (!image.path) throw new ApiError(404, "Product image not found");
     const filePath = path.resolve(process.cwd(), image.path);
     if (!filePath.startsWith(`${storageDirectory}${path.sep}`) || !fs.existsSync(filePath)) {
       throw new ApiError(404, "Product image not found");

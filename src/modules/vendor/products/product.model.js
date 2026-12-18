@@ -3,7 +3,9 @@ const mongoose = require("mongoose");
 const productImageSchema = new mongoose.Schema(
   {
     filename: { type: String, required: true },
-    path: { type: String, required: true },
+    path: { type: String, default: null },
+    url: { type: String, default: null },
+    publicId: { type: String, default: null },
     mimeType: { type: String, required: true },
     size: { type: Number, required: true },
   },

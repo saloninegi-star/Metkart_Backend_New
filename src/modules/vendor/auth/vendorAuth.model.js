@@ -27,10 +27,22 @@ const fileSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    verificationStatus: {
+      type: String,
+      enum: ["pending", "verified", "rejected"],
+      default: "pending",
+    },
+    verificationReason: {
+      type: String,
+      default: null,
+    },
+    verifiedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { _id: false }
 );
-
 const locationSchema = new mongoose.Schema(
   {
     shopNo: { type: String, trim: true, default: '' },

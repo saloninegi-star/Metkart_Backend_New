@@ -23,7 +23,7 @@ const businessTypeRoutes = require("./modules/admin/vendor/businessType/business
 const shopTypeVendorRoutes = require("./modules/admin/vendor/shopType/shopType.routes");
 const productCategoryRoutes = require("./modules/admin/vendor/productCategory/productCategory.routes");
 const onboardingApprovalRoutes = require("./modules/admin/vendor/onboarding/onboardingApproval.routes");
-
+const adminVendorProductsRoutes = require("./modules/admin/vendor/products/products.routes");
 // ==========================================
 // Vendor Auth Routes (Send OTP / Verify OTP)
 // ==========================================
@@ -246,7 +246,7 @@ function createApp(config) {
   app.use("/api/admin/auth", adminAuthRoutes);
   app.use("/api/admin/shopkeeper/shoptype", shopTypeRoutes);
   app.use("/api/admin/shopkeeper/shopcategory", shopCategoryRoutes);
-
+app.use("/api/admin/vendor/products", adminVendorProductsRoutes);
   // Admin Vendor Settings Routes
   app.use("/api/admin/vendor/businesstype", businessTypeRoutes);
   app.use("/api/admin/vendor/shoptype", shopTypeVendorRoutes);

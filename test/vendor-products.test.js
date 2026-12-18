@@ -5,6 +5,8 @@ const request = require("supertest");
 const { createApp } = require("../src/app");
 const Product = require("../src/modules/vendor/products/product.model");
 const Vendor = require("../src/modules/vendor/auth/vendorAuth.model");
+const uploadToCloudinary = require("../src/utils/uploadToCloudinary");
+const adminProductsController = require("../src/modules/admin/vendor/products/products.controller");
 const {
   createProduct,
   deleteProduct,
@@ -70,8 +72,18 @@ test("product images are publicly accessible", async () => {
 
 test("create product saves Figma fields and sets the first image as cover", async () => {
   const originalCreate = Product.create;
+  const originalUpload = uploadToCloudinary.upload;
   const vendorId = "507f1f77bcf86cd799439011";
   Product.create = async (data) => ({ _id: "product-1", ...data });
+  uploadToCloudinary.upload = async (buffer, folder) => {
+    assert.ok(Buffer.isBuffer(buffer));
+    assert.equal(folder, "metkart/vendor-products");
+    return {
+      url: "https://res.cloudinary.com/metkart/image/upload/cover.webp",
+      publicId: "metkart/vendor-products/cover",
+      bytes: buffer.length,
+    };
+  };
   const res = responseRecorder();
 
   try {
@@ -89,8 +101,8 @@ test("create product saves Figma fields and sets the first image as cover", asyn
         },
         files: [
           {
-            filename: "cover.webp",
-            path: "storage/vendor-products/cover.webp",
+            originalname: "cover.webp",
+            buffer: Buffer.from("image"),
             mimetype: "image/webp",
             size: 20,
           },
@@ -109,10 +121,72 @@ test("create product saves Figma fields and sets the first image as cover", asyn
     assert.equal(res.body.data.images[0].isCover, true);
     assert.equal(
       res.body.data.images[0].url,
-      "/api/vendor/products/product-1/images/cover.webp"
+      "https://res.cloudinary.com/metkart/image/upload/cover.webp"
     );
+    assert.equal(res.body.data.images[0].publicId, undefined);
   } finally {
     Product.create = originalCreate;
+    uploadToCloudinary.upload = originalUpload;
+  }
+});
+
+test("admin product listing returns Cloudinary image URLs and keeps legacy image routes", async () => {
+  const originalFind = Product.find;
+  const cloudinaryProduct = {
+    _id: "product-cloud",
+    vendorId: "vendor-1",
+    title: "Cloudinary product",
+    images: [
+      {
+        filename: "cloud.webp",
+        url: "https://res.cloudinary.com/metkart/image/upload/cloud.webp",
+        publicId: "metkart/vendor-products/cloud",
+        mimeType: "image/webp",
+        size: 20,
+      },
+    ],
+  };
+  const legacyProduct = {
+    _id: "product-local",
+    vendorId: "vendor-1",
+    title: "Legacy product",
+    images: [
+      {
+        filename: "local.webp",
+        path: "storage/vendor-products/local.webp",
+        mimeType: "image/webp",
+        size: 20,
+      },
+    ],
+  };
+  Product.find = () => ({
+    select() {
+      return this;
+    },
+    sort() {
+      return [cloudinaryProduct, legacyProduct];
+    },
+  });
+  const res = responseRecorder();
+
+  try {
+    await adminProductsController.listProducts({}, res, (error) => {
+      throw error;
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.message, "Products retrieved successfully");
+    assert.equal(res.body.totalProducts, 2);
+    assert.equal(
+      res.body.data[0].images[0].url,
+      "https://res.cloudinary.com/metkart/image/upload/cloud.webp"
+    );
+    assert.equal(
+      res.body.data[1].images[0].url,
+      "/api/vendor/products/product-local/images/local.webp"
+    );
+  } finally {
+    Product.find = originalFind;
   }
 });
 

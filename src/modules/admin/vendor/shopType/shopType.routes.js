@@ -20,7 +20,7 @@ router.get("/:id", shopTypeController.getShopTypeById);
 router.post(
   "/:businessTypeId",
   verifyAdmin,
-  upload.single("icon"),
+  upload.memory.single("icon"),
   shopTypeController.createShopType
 );
 
@@ -28,7 +28,7 @@ router.post(
 router.put(
   "/:id",
   verifyAdmin,
-  upload.single("icon"),
+  upload.memory.single("icon"),
   shopTypeController.updateShopType
 );
 

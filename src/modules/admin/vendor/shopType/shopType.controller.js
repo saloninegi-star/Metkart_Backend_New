@@ -3,26 +3,184 @@ const fs = require("fs");
 const path = require("path");
 const ShopType = require("./shopType.model");
 const BusinessType = require("../businessType/businessType.model"); // Path verify kar lijiye
+const uploadToCloudinary = require("../../../../utils/uploadToCloudinary");
+
+// Helper: Check karein ki Cloudinary env vars configured hain ya nahi
+const hasCloudinaryConfig = () =>
+  Boolean(
+    process.env.CLOUDINARY_CLOUD_NAME?.trim() &&
+      process.env.CLOUDINARY_API_KEY?.trim() &&
+      process.env.CLOUDINARY_API_SECRET?.trim()
+  );
 
 // Helper: Disk se purani file delete karne ke liye
 const deleteFileFromDisk = (filePath) => {
   if (!filePath || filePath.startsWith("http")) return;
-  const fullPath = path.join(process.cwd(), filePath);
+  const relative = filePath.replace(/^[/\\]+/, "");
+  const fullPath = path.isAbsolute(filePath) && fs.existsSync(filePath)
+    ? filePath
+    : path.join(process.cwd(), relative);
   if (fs.existsSync(fullPath)) {
     fs.unlinkSync(fullPath);
   }
 };
 
+// Helper: Uploaded icon ko Cloudinary (or fallback local disk) par store karne ke liye
+const uploadShopTypeIcon = async (file) => {
+  if (!file) {
+    return { icon: "", iconPublicId: null, localFilePath: null };
+  }
+
+  if (Buffer.isBuffer(file.buffer)) {
+    if (hasCloudinaryConfig()) {
+      const uploaded = await uploadToCloudinary.upload(file.buffer, "metkart/shoptypes");
+      return {
+        icon: uploaded.url,
+        iconPublicId: uploaded.publicId || uploaded.public_id || null,
+        localFilePath: null,
+      };
+    }
+
+    const uploadDir = path.join(process.cwd(), "uploads", "shoptypes");
+    fs.mkdirSync(uploadDir, { recursive: true });
+    const ext = path.extname(file.originalname || "") || ".png";
+    const filename = `shoptype-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+    const fullPath = path.join(uploadDir, filename);
+    fs.writeFileSync(fullPath, file.buffer);
+    return {
+      icon: `/uploads/shoptypes/${filename}`,
+      iconPublicId: null,
+      localFilePath: fullPath,
+    };
+  }
+
+  if (file.path) {
+    return {
+      icon: file.path.startsWith("http")
+        ? file.path
+        : `/uploads/shoptypes/${file.filename}`,
+      iconPublicId: null,
+      localFilePath: file.path,
+    };
+  }
+
+  return { icon: "", iconPublicId: null, localFilePath: null };
+};
+
+// Helper: Cloudinary ya disk se purana/orphan icon safely delete karne ke liye
+const cleanupShopTypeIcon = async ({ icon = "", iconPublicId = null, localFilePath = null } = {}) => {
+  if (iconPublicId) {
+    try {
+      await uploadToCloudinary.deleteFromCloudinary(iconPublicId);
+    } catch {
+      // Ignore Cloudinary cleanup errors so main operation isn't blocked
+    }
+  }
+  if (localFilePath) {
+    deleteFileFromDisk(localFilePath);
+  } else if (icon) {
+    deleteFileFromDisk(icon);
+  }
+};
+
+// Helper: Request se base URL (protocol + host) resolve karne ke liye
+const resolveBaseUrl = (req) => {
+  if (!req) return "";
+  const configuredBaseUrl = String(process.env.BACKEND_URL || "").trim();
+  if (configuredBaseUrl) {
+    return configuredBaseUrl.replace(/\/+$/, "");
+  }
+
+  const rawHost =
+    (typeof req.get === "function"
+      ? req.get("x-forwarded-host") || req.get("host")
+      : req.headers?.["x-forwarded-host"] || req.headers?.host) || "";
+  const host = String(rawHost).split(",")[0].trim();
+  if (!host) return "";
+
+  const rawProto =
+    (typeof req.get === "function"
+      ? req.get("x-forwarded-proto")
+      : req.headers?.["x-forwarded-proto"]) ||
+    req.protocol ||
+    "http";
+  const proto = String(rawProto).split(",")[0].trim() || "http";
+  return `${proto}://${host}`;
+};
+
+// Helper: Relative upload path ko full accessible URL mein convert karne ke liye
+const toPublicUrl = (req, filePath) => {
+  if (!filePath || typeof filePath !== "string") return filePath;
+  const trimmed = filePath.trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+
+  const normalized = trimmed.replace(/\\/g, "/");
+  const relativePath = normalized.startsWith("/") ? normalized : `/${normalized}`;
+  const baseUrl = resolveBaseUrl(req);
+  return baseUrl ? `${baseUrl}${relativePath}` : relativePath;
+};
+
+// Helper: BusinessType response object ko clean format karne ke liye
+const formatBusinessType = (req, businessType) => {
+  if (!businessType || typeof businessType !== "object") return businessType;
+  const data =
+    typeof businessType.toObject === "function"
+      ? businessType.toObject()
+      : { ...businessType };
+  delete data.__v;
+
+  if (typeof data.icon === "string") {
+    data.icon = toPublicUrl(req, data.icon);
+  } else if (data.icon && typeof data.icon === "object") {
+    data.icon = {
+      ...data.icon,
+      ...(typeof data.icon.url === "string"
+        ? { url: toPublicUrl(req, data.icon.url) }
+        : {}),
+    };
+  }
+  return data;
+};
+
+// Helper: ShopType response object se internal __v hatane aur full image URLs lagane ke liye
+const formatShopType = (req, shopType, { omitBusinessTypeId = false } = {}) => {
+  if (!shopType || typeof shopType !== "object") return shopType;
+  const data =
+    typeof shopType.toObject === "function"
+      ? shopType.toObject()
+      : { ...shopType };
+  delete data.__v;
+  delete data.iconPublicId;
+
+  if (typeof data.icon === "string" && data.icon) {
+    data.icon = toPublicUrl(req, data.icon);
+  }
+
+  if (omitBusinessTypeId) {
+    delete data.businessType_id;
+  } else if (
+    data.businessType_id &&
+    typeof data.businessType_id === "object" &&
+    ("icon" in data.businessType_id || "name" in data.businessType_id)
+  ) {
+    data.businessType_id = formatBusinessType(req, data.businessType_id);
+  }
+
+  return data;
+};
+
 // 1. CREATE Shop Type (businessTypeId URL Params se)
 // POST /api/admin/shopkeeper/shoptype/:businessTypeId
 const createShopType = async (req, res) => {
+  let uploadedIcon = null;
   try {
     const { businessTypeId } = req.params; // <-- URL Params se nikala
     const { name, subtitle, isActive } = req.body;
 
     // Params validation
     if (!businessTypeId || !mongoose.Types.ObjectId.isValid(businessTypeId)) {
-      if (req.file) deleteFileFromDisk(req.file.path);
+      if (req.file?.path) deleteFileFromDisk(req.file.path);
       return res.status(400).json({
         success: false,
         message: "Valid businessTypeId is required in URL params",
@@ -31,7 +189,7 @@ const createShopType = async (req, res) => {
 
     // Body validation
     if (!name || (subtitle !== undefined && typeof subtitle !== "string")) {
-      if (req.file) deleteFileFromDisk(req.file.path);
+      if (req.file?.path) deleteFileFromDisk(req.file.path);
       return res.status(400).json({
         success: false,
         message: "Name is required and subtitle must be text when provided",
@@ -41,7 +199,7 @@ const createShopType = async (req, res) => {
     // Check agar valid BusinessType exist karta hai DB mein
     const businessTypeExists = await BusinessType.findById(businessTypeId);
     if (!businessTypeExists) {
-      if (req.file) deleteFileFromDisk(req.file.path);
+      if (req.file?.path) deleteFileFromDisk(req.file.path);
       return res.status(404).json({
         success: false,
         message: "Business Type not found with this ID",
@@ -55,20 +213,15 @@ const createShopType = async (req, res) => {
     });
 
     if (existing) {
-      if (req.file) deleteFileFromDisk(req.file.path);
+      if (req.file?.path) deleteFileFromDisk(req.file.path);
       return res.status(409).json({
         success: false,
         message: "Shop type with this name already exists in this business type",
       });
     }
 
-    // Icon Path
-    let iconPath = "";
-    if (req.file) {
-      iconPath = req.file.path.startsWith("http")
-        ? req.file.path
-        : `/uploads/shoptypes/${req.file.filename}`;
-    }
+    // Icon upload (Cloudinary when configured, else local disk fallback)
+    uploadedIcon = await uploadShopTypeIcon(req.file);
 
     const activeStatus =
       isActive !== undefined
@@ -79,7 +232,8 @@ const createShopType = async (req, res) => {
       businessType_id: businessTypeId,
       name: name.trim(),
       ...(subtitle !== undefined ? { subtitle: subtitle.trim() } : {}),
-      icon: iconPath,
+      icon: uploadedIcon.icon,
+      ...(uploadedIcon.iconPublicId ? { iconPublicId: uploadedIcon.iconPublicId } : {}),
       isActive: activeStatus,
       createdBy: req.admin?._id,
     });
@@ -87,10 +241,14 @@ const createShopType = async (req, res) => {
     return res.status(201).json({
       success: true,
       message: "Shop type created successfully",
-      data: shopType,
+      data: formatShopType(req, shopType),
     });
   } catch (error) {
-    if (req.file) deleteFileFromDisk(req.file.path);
+    if (uploadedIcon) {
+      await cleanupShopTypeIcon(uploadedIcon);
+    } else if (req.file?.path) {
+      deleteFileFromDisk(req.file.path);
+    }
     return res.status(500).json({
       success: false,
       message: "Error creating shop type",
@@ -128,22 +286,19 @@ const getShopTypesByBusinessType = async (req, res) => {
     }
 
     const shopTypes = await ShopType.find(filter).sort({ createdAt: -1 });
-    const shopTypeData = shopTypes.map((shopType) => {
-      const data =
-        typeof shopType.toObject === "function" ? shopType.toObject() : { ...shopType };
-      delete data.businessType_id;
-      return data;
-    });
+    const shopTypeData = shopTypes.map((shopType) =>
+      formatShopType(req, shopType, { omitBusinessTypeId: true })
+    );
 
     return res.status(200).json({
       success: true,
-      businessType: {
+      businessType: formatBusinessType(req, {
         _id: businessType._id,
         name: businessType.name,
         desc: businessType.desc,
         icon: businessType.icon,
         isActive: businessType.isActive,
-      },
+      }),
       count: shopTypeData.length,
       data: shopTypeData,
     });
@@ -183,7 +338,7 @@ const getShopTypeById = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      data: shopType,
+      data: formatShopType(req, shopType),
     });
   } catch (error) {
     return res.status(500).json({
@@ -197,12 +352,13 @@ const getShopTypeById = async (req, res) => {
 // 4. UPDATE Shop Type
 // PUT /api/admin/shopkeeper/shoptype/:id
 const updateShopType = async (req, res) => {
+  let uploadedIcon = null;
   try {
     const { id } = req.params;
     const { name, subtitle, isActive } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      if (req.file) deleteFileFromDisk(req.file.path);
+      if (req.file?.path) deleteFileFromDisk(req.file.path);
       return res.status(400).json({
         success: false,
         message: "Invalid Shop Type ID",
@@ -211,7 +367,7 @@ const updateShopType = async (req, res) => {
 
     const shopType = await ShopType.findById(id);
     if (!shopType) {
-      if (req.file) deleteFileFromDisk(req.file.path);
+      if (req.file?.path) deleteFileFromDisk(req.file.path);
       return res.status(404).json({
         success: false,
         message: "Shop type not found",
@@ -226,7 +382,7 @@ const updateShopType = async (req, res) => {
       });
 
       if (duplicate) {
-        if (req.file) deleteFileFromDisk(req.file.path);
+        if (req.file?.path) deleteFileFromDisk(req.file.path);
         return res.status(409).json({
           success: false,
           message: "Another shop type with this name already exists in this business type",
@@ -240,24 +396,35 @@ const updateShopType = async (req, res) => {
       shopType.isActive = isActive === "true" || isActive === true;
     }
 
+    const previousIcon = shopType.icon;
+    const previousIconPublicId = shopType.iconPublicId;
+
     if (req.file) {
-      if (shopType.icon) {
-        deleteFileFromDisk(shopType.icon);
-      }
-      shopType.icon = req.file.path.startsWith("http")
-        ? req.file.path
-        : `/uploads/shoptypes/${req.file.filename}`;
+      uploadedIcon = await uploadShopTypeIcon(req.file);
+      shopType.icon = uploadedIcon.icon;
+      shopType.iconPublicId = uploadedIcon.iconPublicId;
     }
 
     await shopType.save();
 
+    if (req.file && (previousIcon || previousIconPublicId)) {
+      await cleanupShopTypeIcon({
+        icon: previousIcon,
+        iconPublicId: previousIconPublicId,
+      });
+    }
+
     return res.status(200).json({
       success: true,
       message: "Shop type updated successfully",
-      data: shopType,
+      data: formatShopType(req, shopType),
     });
   } catch (error) {
-    if (req.file) deleteFileFromDisk(req.file.path);
+    if (uploadedIcon) {
+      await cleanupShopTypeIcon(uploadedIcon);
+    } else if (req.file?.path) {
+      deleteFileFromDisk(req.file.path);
+    }
     return res.status(500).json({
       success: false,
       message: "Error updating shop type",
@@ -287,8 +454,11 @@ const deleteShopType = async (req, res) => {
       });
     }
 
-    if (shopType.icon) {
-      deleteFileFromDisk(shopType.icon);
+    if (shopType.icon || shopType.iconPublicId) {
+      await cleanupShopTypeIcon({
+        icon: shopType.icon,
+        iconPublicId: shopType.iconPublicId,
+      });
     }
 
     return res.status(200).json({
@@ -329,10 +499,14 @@ const getAllShopTypes = async (req, res) => {
       .populate("businessType_id", "name desc icon isActive")
       .sort({ createdAt: -1 });
 
+    const shopTypeData = shopTypes.map((shopType) =>
+      formatShopType(req, shopType)
+    );
+
     return res.status(200).json({
       success: true,
-      count: shopTypes.length,
-      data: shopTypes,
+      count: shopTypeData.length,
+      data: shopTypeData,
     });
   } catch (error) {
     return res.status(500).json({

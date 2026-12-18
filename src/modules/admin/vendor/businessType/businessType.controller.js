@@ -1,4 +1,48 @@
 const BusinessType = require("./businessType.model");
+const uploadToCloudinary = require("../../../../utils/uploadToCloudinary");
+
+const resolveBaseUrl = (req) => {
+  const configuredBaseUrl = String(process.env.BACKEND_URL || "").trim();
+  if (configuredBaseUrl) return configuredBaseUrl.replace(/\/+$/, "");
+
+  const host =
+    req?.get?.("x-forwarded-host") ||
+    req?.get?.("host") ||
+    req?.headers?.["x-forwarded-host"] ||
+    req?.headers?.host ||
+    "";
+  if (!host) return "";
+
+  const proto =
+    req?.get?.("x-forwarded-proto") ||
+    req?.protocol ||
+    "http";
+  return `${String(proto).split(",")[0]}://${String(host).split(",")[0].trim()}`;
+};
+
+const toPublicUrl = (req, icon) => {
+  if (!icon) return icon;
+  const data = typeof icon.toObject === "function" ? icon.toObject() : { ...icon };
+
+  if (typeof data.url === "string" && !/^https?:\/\//i.test(data.url)) {
+    const baseUrl = resolveBaseUrl(req);
+    const relativeUrl = data.url.replace(/\\/g, "/").replace(/^\/+/, "");
+    data.url = baseUrl ? `${baseUrl}/${relativeUrl}` : `/${relativeUrl}`;
+  }
+
+  return data;
+};
+
+const formatBusinessType = (req, businessType) => {
+  if (!businessType) return businessType;
+  const data =
+    typeof businessType.toObject === "function"
+      ? businessType.toObject()
+      : { ...businessType };
+  data.icon = toPublicUrl(req, data.icon);
+  delete data.__v;
+  return data;
+};
 
 // 1. CREATE
 exports.createBusinessType = async (req, res) => {
@@ -25,10 +69,10 @@ exports.createBusinessType = async (req, res) => {
       });
     }
 
-    
+    const uploaded = await uploadToCloudinary(req.file.buffer, "metkart/business-types");
     const iconData = {
-      url: req.file.path || req.file.secure_url,
-      public_id: req.file.filename || req.file.public_id || null,
+      url: uploaded.url,
+      public_id: uploaded.publicId,
     };
 
     const businessType = await BusinessType.create({
@@ -41,7 +85,7 @@ exports.createBusinessType = async (req, res) => {
     return res.status(201).json({
       success: true,
       message: "Business type created successfully",
-      data: businessType,
+      data: formatBusinessType(req, businessType),
     });
   } catch (error) {
     return res.status(500).json({
@@ -66,7 +110,9 @@ exports.getAllBusinessTypes = async (req, res) => {
     return res.status(200).json({
       success: true,
       count: businessTypes.length,
-      data: businessTypes,
+      data: businessTypes.map((businessType) =>
+        formatBusinessType(req, businessType)
+      ),
     });
   } catch (error) {
     return res.status(500).json({
@@ -91,7 +137,7 @@ exports.getBusinessTypeById = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      data: businessType,
+      data: formatBusinessType(req, businessType),
     });
   } catch (error) {
     return res.status(500).json({
@@ -118,9 +164,13 @@ exports.updateBusinessType = async (req, res) => {
     let iconData = existingBusinessType.icon;
 
     if (req.file) {
+      const uploaded = await uploadToCloudinary(
+        req.file.buffer,
+        "metkart/business-types"
+      );
       iconData = {
-        url: req.file.path || req.file.secure_url,
-        public_id: req.file.filename || req.file.public_id || null,
+        url: uploaded.url,
+        public_id: uploaded.publicId,
       };
     }
 
@@ -138,7 +188,7 @@ exports.updateBusinessType = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Business type updated successfully",
-      data: updatedBusinessType,
+      data: formatBusinessType(req, updatedBusinessType),
     });
   } catch (error) {
     return res.status(500).json({

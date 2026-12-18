@@ -34,4 +34,11 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
+// Memory storage variant for modules uploading to Cloudinary
+upload.memory = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: fileFilter,
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
 module.exports = upload;

@@ -136,8 +136,8 @@ exports.getAllOnboarding = async (req, res) => {
         : [],
       categoryIds.length
         ? ProductCategory.find({ _id: { $in: categoryIds } }).select(
-            "_id productCategoryName"
-          )
+          "_id productCategoryName"
+        )
         : [],
       shopTypeIds.length
         ? ShopType.find({ _id: { $in: shopTypeIds } }).select("_id name")
@@ -666,6 +666,122 @@ exports.setOnboardingStatus = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error updating vendor onboarding status",
+      error: error.message,
+    });
+  }
+};
+
+exports.deleteVendor = async (req, res) => {
+  try {
+    const { vendorId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(vendorId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid vendor ID",
+      });
+    }
+
+    const vendor = await Vendor.findByIdAndDelete(vendorId);
+
+    if (!vendor) {
+      return res.status(404).json({
+        success: false,
+        message: "Vendor not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Vendor deleted successfully",
+      data: {
+        vendorId: String(vendor._id),
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Error deleting vendor",
+      error: error.message,
+    });
+  }
+};
+
+exports.updateKycDocumentStatus = async (req, res) => {
+  try {
+    const { vendorId } = req.params;
+    const { fieldName, url, status, reason } = req.body || {};
+    if (!mongoose.Types.ObjectId.isValid(vendorId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid vendor ID",
+      });
+    }
+
+    if (!fieldName) {
+      return res.status(400).json({
+        success: false,
+        message: "fieldName is required",
+      });
+    }
+
+    if (!["verified", "rejected", "pending"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Status must be verified, rejected, or pending",
+      });
+    }
+
+    if (status === "rejected" && !reason?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Reason is required when rejecting a document",
+      });
+    }
+
+    const vendor = await Vendor.findById(vendorId);
+    if (!vendor) {
+      return res.status(404).json({
+        success: false,
+        message: "Vendor not found",
+      });
+    }
+
+    const file = (vendor.onboardingFiles || []).find(
+      (item) =>
+        item.fieldName === fieldName &&
+        (!url || item.url === url)
+    );
+
+    if (!file) {
+      return res.status(404).json({
+        success: false,
+        message: "Document not found",
+      });
+    }
+file.verificationStatus = status;
+file.verificationReason =
+  status === "rejected" ? reason?.trim() || null : null;
+file.verifiedAt = status === "pending" ? null : new Date();
+
+    await vendor.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "KYC document status updated successfully",
+      data: {
+        vendorId: String(vendor._id),
+        fieldName,
+         url,
+        status,
+        reason: file.verificationReason,
+        verifiedAt: file.verifiedAt,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Error updating KYC document status",
       error: error.message,
     });
   }
