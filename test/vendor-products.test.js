@@ -343,6 +343,32 @@ test("delete removes the vendor-owned product and confirms deletion", async () =
   }
 });
 
+test("admin can delete any vendor product and confirms deletion", async () => {
+  const originalFindByIdAndDelete = Product.findByIdAndDelete;
+  Product.findByIdAndDelete = async (productId) => {
+    assert.equal(productId, "507f1f77bcf86cd799439012");
+    return { _id: "507f1f77bcf86cd799439012", images: [] };
+  };
+  const res = responseRecorder();
+
+  try {
+    await adminProductsController.deleteProduct(
+      { params: { productId: "507f1f77bcf86cd799439012" } },
+      res,
+      (error) => {
+        throw error;
+      }
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.success, true);
+    assert.equal(res.body.message, "Product deleted successfully");
+    assert.deepEqual(res.body.data, { id: "507f1f77bcf86cd799439012" });
+  } finally {
+    Product.findByIdAndDelete = originalFindByIdAndDelete;
+  }
+});
+
 test("public product listing includes vendor-created drafts", async () => {
   const originalFind = Product.find;
   const draftProduct = {

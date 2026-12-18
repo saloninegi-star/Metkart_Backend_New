@@ -111,6 +111,7 @@ function publicProduct(product) {
 }
 
 exports.publicProduct = publicProduct;
+exports.removeProductImages = removeProductImages;
 
 function parseProductData(body, partial) {
   const data = body || {};

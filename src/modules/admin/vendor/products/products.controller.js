@@ -1,5 +1,9 @@
 const Product = require("../../../vendor/products/product.model");
-const { publicProduct } = require("../../../vendor/products/products.controller");
+const ApiError = require("../../../../utils/ApiError");
+const {
+  publicProduct,
+  removeProductImages,
+} = require("../../../vendor/products/products.controller");
 
 exports.listProducts = async (req, res, next) => {
   try {
@@ -30,6 +34,23 @@ if (stockStatus === "out_of_stock") {
       message: "Products retrieved successfully",
       totalProducts: products.length,
       data: products.map(publicProduct),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.deleteProduct = async (req, res, next) => {
+  try {
+    const product = await Product.findByIdAndDelete(req.params.productId);
+    if (!product) throw new ApiError(404, "Product not found");
+
+    await removeProductImages(product.images || []);
+
+    return res.status(200).json({
+      success: true,
+      message: "Product deleted successfully",
+      data: { id: String(product._id) },
     });
   } catch (error) {
     return next(error);
