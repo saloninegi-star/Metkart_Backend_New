@@ -5,6 +5,7 @@ const request = require("supertest");
 const { createApp } = require("../src/app");
 const Product = require("../src/modules/vendor/products/product.model");
 const Vendor = require("../src/modules/vendor/auth/vendorAuth.model");
+const ProductCategory = require("../src/modules/admin/vendor/productCategory/productCategory.model");
 const uploadToCloudinary = require("../src/utils/uploadToCloudinary");
 const adminProductsController = require("../src/modules/admin/vendor/products/products.controller");
 const {
@@ -127,6 +128,51 @@ test("create product saves Figma fields and sets the first image as cover", asyn
   } finally {
     Product.create = originalCreate;
     uploadToCloudinary.upload = originalUpload;
+  }
+});
+
+test("create product resolves categoryId to its category name", async () => {
+  const originalCreate = Product.create;
+  const originalFindById = ProductCategory.findById;
+  const categoryId = "507f1f77bcf86cd799439011";
+  const vendorId = "507f1f77bcf86cd799439012";
+  ProductCategory.findById = async (id) => {
+    assert.equal(id, categoryId);
+    return {
+      _id: categoryId,
+      productCategoryName: "Grains",
+      isActive: true,
+    };
+  };
+  Product.create = async (data) => ({ _id: "product-1", ...data });
+  const res = responseRecorder();
+
+  try {
+    await createProduct(
+      {
+        vendor: { _id: vendorId },
+        body: {
+          title: "Organic Rice",
+          categoryId,
+          description: "Premium rice",
+          weightVolume: "5kg",
+          price: "500",
+          availableQuantity: "20",
+        },
+        files: [],
+      },
+      res,
+      (error) => {
+        throw error;
+      }
+    );
+
+    assert.equal(res.statusCode, 201);
+    assert.equal(res.body.data.categoryId, categoryId);
+    assert.equal(res.body.data.category, "Grains");
+  } finally {
+    Product.create = originalCreate;
+    ProductCategory.findById = originalFindById;
   }
 });
 

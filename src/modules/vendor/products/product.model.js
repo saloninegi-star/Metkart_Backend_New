@@ -32,6 +32,12 @@ const productSchema = new mongoose.Schema(
       trim: true,
       maxlength: 120,
     },
+    categoryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "VendorProductCategory",
+      default: null,
+      index: true,
+    },
     description: {
       type: String,
       required: true,

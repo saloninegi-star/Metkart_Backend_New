@@ -1,13 +1,16 @@
 const fs = require("fs");
 const path = require("path");
+const mongoose = require("mongoose");
 const ApiError = require("../../../utils/ApiError");
 const uploadToCloudinary = require("../../../utils/uploadToCloudinary");
 const Product = require("./product.model");
+const ProductCategory = require("../../admin/vendor/productCategory/productCategory.model");
 const storageDirectory = path.resolve(process.cwd(), "storage", "vendor-products");
 
 const editableFields = new Set([
   "title",
   "category",
+  "categoryId",
   "description",
   "weightVolume",
   "expiryDate",
@@ -121,7 +124,7 @@ function parseProductData(body, partial) {
   }
 
   const result = {};
-  for (const key of ["title", "category", "description", "weightVolume"]) {
+  for (const key of ["title", "description", "weightVolume"]) {
     if (data[key] === undefined) {
       if (!partial) throw new ApiError(400, `${key} is required`);
       continue;
@@ -130,6 +133,22 @@ function parseProductData(body, partial) {
       throw new ApiError(400, `${key} must be a non-empty string`);
     }
     result[key] = data[key].trim();
+  }
+
+  if (data.category !== undefined) {
+    if (typeof data.category !== "string" || !data.category.trim()) {
+      throw new ApiError(400, "category must be a non-empty string");
+    }
+    result.category = data.category.trim();
+  } else if (data.categoryId === undefined && !partial) {
+    throw new ApiError(400, "category or categoryId is required");
+  }
+
+  if (data.categoryId !== undefined) {
+    if (typeof data.categoryId !== "string" || !mongoose.Types.ObjectId.isValid(data.categoryId)) {
+      throw new ApiError(400, "categoryId must be a valid category ID");
+    }
+    result.categoryId = data.categoryId;
   }
 
   if (data.expiryDate !== undefined) {
@@ -187,6 +206,32 @@ function parseProductData(body, partial) {
   return result;
 }
 
+async function resolveProductCategory(data) {
+  if (data.categoryId) {
+    const category = await ProductCategory.findById(data.categoryId);
+    if (!category || !category.isActive) {
+      throw new ApiError(404, "Product category not found or inactive");
+    }
+    data.categoryId = String(category._id);
+    data.category = category.productCategoryName;
+    return data;
+  }
+
+  if (typeof data.category === "string") {
+    if (mongoose.Types.ObjectId.isValid(data.category)) {
+      const category = await ProductCategory.findById(data.category);
+      if (!category || !category.isActive) {
+        throw new ApiError(404, "Product category not found or inactive");
+      }
+      data.categoryId = String(category._id);
+      data.category = category.productCategoryName;
+      return data;
+    }
+  }
+
+  return data;
+}
+
 function validatePublishedImages(status, images) {
   if (status === "published" && images.length < 3) {
     throw new ApiError(400, "At least 3 product images are required to publish");
@@ -212,7 +257,7 @@ exports.listProducts = async (req, res, next) => {
 exports.createProduct = async (req, res, next) => {
   let uploadedImages = [];
   try {
-    const data = parseProductData(req.body, false);
+    const data = await resolveProductCategory(parseProductData(req.body, false));
     const files = req.files || [];
     validatePublishedImages(data.status, files);
     uploadedImages = await imageMetadata(files);
@@ -241,7 +286,7 @@ exports.updateProduct = async (req, res, next) => {
     });
     if (!product) throw new ApiError(404, "Product not found");
 
-    const data = parseProductData(req.body, true);
+    const data = await resolveProductCategory(parseProductData(req.body, true));
     const files = req.files || [];
     const hasUploadedImages = files.length > 0;
     validatePublishedImages(

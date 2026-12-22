@@ -7,7 +7,7 @@ const {
 
 exports.listProducts = async (req, res, next) => {
   try {
-    const stockStatus = req.query.stockStatus;
+    const stockStatus = req.query?.stockStatus;
     const allowedStatuses = ["all", "in_stock", "low_stock", "out_of_stock"];
 
 if (stockStatus !== undefined && !allowedStatuses.includes(stockStatus)) {
