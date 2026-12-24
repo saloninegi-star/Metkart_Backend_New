@@ -5,5 +5,6 @@ const { verifyAdmin: adminAuth } = require("../../../middleware/adminAuth.middle
 const router = express.Router();
 
 router.post("/", adminAuth, offersController.createOffer);
-
+router.delete("/:id", adminAuth, offersController.deleteOffer);
+router.put("/:id", adminAuth, offersController.updateOffer);
 module.exports = router;
