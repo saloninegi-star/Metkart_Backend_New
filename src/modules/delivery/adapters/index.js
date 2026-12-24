@@ -220,7 +220,8 @@ class StorageProvider {
       .createHmac("sha256", deliveryEnv.JWT_SECRET)
       .update(`${storageKey}:${expiresAt}`)
       .digest("hex");
-    return `/api/v1/uploads/download/${encodeURIComponent(storageKey)}?expires=${expiresAt}&sig=${token}`;
+    const baseUrl = (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
+return `${baseUrl}/api/v1/uploads/download/${encodeURIComponent(storageKey)}?expires=${expiresAt}&sig=${token}`;
   }
 
   verifySignedUrl(storageKey, expires, sig) {

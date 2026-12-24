@@ -18,7 +18,9 @@ const shopTypeRoutes = require("./modules/admin/shopkeeper/shoptype/shoptype.rou
 const shopCategoryRoutes = require("./modules/admin/shopkeeper/shopCategory/shopCategory.routes");
 const createGroceryCartRoutes = require("./modules/user/grocery/cart/cart.routes");
 const adminCustomerRoutes = require("./modules/admin/customer/customer.routes");
+const adminOfferRoutes = require("./modules/admin/offers/offers.routes");
 // Admin - Vendor Management Routes
+
 const businessTypeRoutes = require("./modules/admin/vendor/businessType/businessType.routes");
 const shopTypeVendorRoutes = require("./modules/admin/vendor/shopType/shopType.routes");
 const productCategoryRoutes = require("./modules/admin/vendor/productCategory/productCategory.routes");
@@ -247,6 +249,7 @@ function createApp(config) {
   app.use("/api/admin/customers", adminCustomerRoutes);
   app.use("/api/admin/shopkeeper/shoptype", shopTypeRoutes);
   app.use("/api/admin/shopkeeper/shopcategory", shopCategoryRoutes);
+  app.use("/api/admin/offers", adminOfferRoutes);
 app.use("/api/admin/vendor/products", adminVendorProductsRoutes);
   // Admin Vendor Settings Routes
   app.use("/api/admin/vendor/businesstype", businessTypeRoutes);
