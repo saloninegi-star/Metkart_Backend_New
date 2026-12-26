@@ -13,6 +13,7 @@ const {
   BankAccount,
   KitOrder,
   InsuranceEnrollment,
+  DeliveryAssignment,
 } = require("../models");
 const AppError = require("../lib/AppError");
 const { recordAudit } = require("../lib/audit");
@@ -217,6 +218,155 @@ async function getRiderDetail(adminId, riderId) {
   };
 }
 
+async function createScrapPickup(adminId, data) {
+  if (data.expiresAt <= new Date()) {
+    throw new AppError("VALIDATION_ERROR", 422, "expiresAt must be in the future");
+  }
+
+  let orderCode = data.orderCode;
+  if (!orderCode) {
+    orderCode = `GM-SCR-${Date.now().toString().slice(-8)}`;
+  }
+
+  const existing = await DeliveryAssignment.findOne({
+    $or: [{ orderCode }, { sourceType: "SCRAP_PICKUP", vertical: "SCRAP", orderCode }],
+  }).lean();
+  if (existing) {
+    throw new AppError("CONFLICT", 409, "Scrap pickup order code already exists");
+  }
+
+  const basePay = data.basePay ?? 0;
+  const scrapPickup = await DeliveryAssignment.create({
+    orderCode,
+    sourceType: "SCRAP_PICKUP",
+    vertical: "SCRAP",
+    weightKg: data.weightKg ?? null,
+    merchant: {
+      name: "Scrap Pickup",
+      address: data.customerAddress,
+      lat: data.customerLat ?? null,
+      lng: data.customerLng ?? null,
+      maskedPhone: data.customerPhone ?? null,
+    },
+    customer: {
+      name: data.customerName,
+      address: data.customerAddress,
+      lat: data.customerLat ?? null,
+      lng: data.customerLng ?? null,
+      maskedPhone: data.customerPhone ?? null,
+      deliveryInstruction: data.deliveryInstruction ?? null,
+    },
+    basePay,
+    estEarnings: data.estEarnings ?? basePay,
+    distanceKm: data.distanceKm ?? 0,
+    estMinutes: data.estMinutes ?? 0,
+    photoProofRequired: true,
+    status: "OFFERED",
+    offeredAt: new Date(),
+    expiresAt: data.expiresAt,
+  });
+
+  await recordAudit({
+    actorUserId: adminId,
+    action: "ADMIN_CREATE_SCRAP_PICKUP",
+    entity: "delivery_assignments",
+    entityId: scrapPickup._id,
+    meta: { orderCode: scrapPickup.orderCode },
+  });
+
+  return scrapPickup;
+}
+
+async function listScrapPickups({ status, q, page = 1, limit = 20 }) {
+  const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+  const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+  const skip = (parsedPage - 1) * parsedLimit;
+
+  const filter = {
+    vertical: "SCRAP",
+    sourceType: "SCRAP_PICKUP",
+  };
+  if (status) {
+    filter.status = status;
+  }
+  if (q) {
+    const escaped = q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    filter.$or = [
+      { orderCode: { $regex: escaped, $options: "i" } },
+      { "customer.name": { $regex: escaped, $options: "i" } },
+      { "customer.address": { $regex: escaped, $options: "i" } },
+    ];
+  }
+
+  const [items, total] = await Promise.all([
+    DeliveryAssignment.find(filter)
+      .sort({ offeredAt: -1, createdAt: -1 })
+      .skip(skip)
+      .limit(parsedLimit)
+      .lean(),
+    DeliveryAssignment.countDocuments(filter),
+  ]);
+
+  return {
+    items,
+    page: parsedPage,
+    limit: parsedLimit,
+    total,
+  };
+}
+
+async function getScrapPickupById(pickupId) {
+  const pickup = await DeliveryAssignment.findOne({
+    _id: pickupId,
+    vertical: "SCRAP",
+    sourceType: "SCRAP_PICKUP",
+  }).lean();
+
+  if (!pickup) {
+    throw new AppError("NOT_FOUND", 404, "Scrap pickup not found");
+  }
+
+  return pickup;
+}
+
+async function deleteScrapPickup(adminId, pickupId) {
+  const pickup = await DeliveryAssignment.findOne({
+    _id: pickupId,
+    vertical: "SCRAP",
+    sourceType: "SCRAP_PICKUP",
+  }).lean();
+
+  if (!pickup) {
+    throw new AppError("NOT_FOUND", 404, "Scrap pickup not found");
+  }
+
+  const protectedStatuses = [
+    "ROUTING_TO_STORE",
+    "AT_PICKUP",
+    "ROUTING_TO_CUSTOMER",
+    "AT_CUSTOMER",
+    "COMPLETED",
+  ];
+  if (protectedStatuses.includes(pickup.status)) {
+    throw new AppError(
+      "INVALID_STATE",
+      409,
+      `Scrap pickup cannot be deleted while in state '${pickup.status}'`
+    );
+  }
+
+  await DeliveryAssignment.findByIdAndDelete(pickupId);
+  await recordAudit({
+    actorUserId: adminId,
+    action: "ADMIN_DELETE_SCRAP_PICKUP",
+    entity: "delivery_assignments",
+    entityId: pickupId,
+    meta: { orderCode: pickup.orderCode },
+  });
+
+  return true;
+}
+
 async function reviewRider(adminId, riderId, { decision, reason, stepsToRedo = [] }) {
   const profile = await RiderProfile.findOne({ userId: riderId });
   if (!profile) {
@@ -329,4 +479,8 @@ module.exports = {
   listRiders,
   getRiderDetail,
   reviewRider,
+  createScrapPickup,
+  listScrapPickups,
+  getScrapPickupById,
+  deleteScrapPickup,
 };

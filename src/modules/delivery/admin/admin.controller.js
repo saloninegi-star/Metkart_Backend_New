@@ -39,8 +39,61 @@ async function postRiderReview(req, res, next) {
   }
 }
 
+async function createScrapPickup(req, res, next) {
+  try {
+    const result = await adminService.createScrapPickup(req.admin.id, req.body);
+    return res.status(201).json({
+      success: true,
+      message: "Scrap pickup created successfully",
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getScrapPickups(req, res, next) {
+  try {
+    const result = await adminService.listScrapPickups(req.query);
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getScrapPickupById(req, res, next) {
+  try {
+    const result = await adminService.getScrapPickupById(req.params.pickupId);
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function deleteScrapPickup(req, res, next) {
+  try {
+    await adminService.deleteScrapPickup(req.admin.id, req.params.pickupId);
+    return res.status(200).json({
+      success: true,
+      message: "Scrap pickup deleted successfully",
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getRiders,
   getRiderById,
   postRiderReview,
+  createScrapPickup,
+  getScrapPickups,
+  getScrapPickupById,
+  deleteScrapPickup,
 };
